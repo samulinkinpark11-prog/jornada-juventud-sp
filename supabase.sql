@@ -1,0 +1,504 @@
+-- =====================================================================
+--  JORNADA DE JUVENTUD SP · Estructura de la base de datos (Supabase)
+--  Supabase → SQL Editor → New query → pega TODO → Run
+--  Se puede ejecutar más de una vez sin romper nada ni perder datos.
+-- =====================================================================
+
+-- ---------- GENTE Y USUARIOS ----------
+create table if not exists public.members (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  active boolean not null default true,
+  created_at timestamptz default now()
+);
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  full_name text not null default '',
+  username text not null unique,
+  email text,                                   -- para «He olvidado mi contraseña»
+  status text not null default 'pending' check (status in ('pending','approved','rejected')),
+  is_admin boolean not null default false,
+  member_id uuid references public.members(id) on delete set null,
+  created_at timestamptz default now()
+);
+
+-- ---------- LA JORNADA (una sola fila) ----------
+create table if not exists public.jornada (
+  id int primary key default 1 check (id = 1),
+  title text not null default 'Jornada de Juventud y Familia',
+  date date,
+  start_time text not null default '09:00',
+  place text not null default 'Colegio Salesianos de Triana',
+  address text not null default 'C/ Evangelista, 44 (Triana, Sevilla). Entrada por la puerta azul de garaje, para coches y peatones',
+  lat double precision default 37.38006,
+  lng double precision default -6.00637,
+  info text,
+  signup_open boolean not null default true,
+  rosario_time text,
+  rosario_point text,
+  status text not null default 'preparacion' check (status in ('preparacion','en_curso','terminada','repartida')),
+  list_start text,                              -- hora a la que se pulsó «Pasar lista»
+  end_time text,
+  pot_cents int not null default 0,
+  repartido_cents int not null default 0,
+  sobrante_cents int not null default 0,
+  cash jsonb,
+  updated_at timestamptz default now()
+);
+insert into public.jornada (id) values (1) on conflict do nothing;
+
+create table if not exists public.settings (
+  id int primary key default 1 check (id = 1),
+  data jsonb not null default '{}'::jsonb
+);
+insert into public.settings (id) values (1) on conflict do nothing;
+
+-- ---------- ACTIVIDADES Y REPARTO DE TAREAS ----------
+create table if not exists public.areas (
+  key text primary key,
+  name text not null,
+  icon text not null default '⭐',
+  roles jsonb not null default '["Encargado","Ayudante"]'::jsonb,
+  sort int not null default 100,
+  active boolean not null default true,
+  public_label text,                            -- si tiene texto, sale en el formulario «Apúntate»
+  note text
+);
+create table if not exists public.assignments (
+  id uuid primary key default gen_random_uuid(),
+  area text not null references public.areas(key) on delete cascade,
+  member_id uuid not null references public.members(id) on delete cascade,
+  role text not null,
+  note text,
+  is_manager boolean not null default false,    -- responsable: puede gestionar su actividad en la app
+  from_time text,
+  to_time text,
+  created_at timestamptz default now()
+);
+create index if not exists assignments_member on public.assignments(member_id);
+
+-- ---------- PASAR LISTA ----------
+create table if not exists public.attendance (
+  member_id uuid primary key references public.members(id) on delete cascade,
+  status text not null default 'pending' check (status in ('pending','present','absent')),
+  arrive text,
+  "leave" text,
+  late_min int not null default 0,
+  early_min int not null default 0,
+  present_min int not null default 0,
+  weight numeric not null default 0,
+  amount_cents int not null default 0,
+  notified_cents int
+);
+create table if not exists public.checkin_codes (
+  kind text primary key check (kind in ('in','out')),
+  code text not null,
+  prev text,
+  updated_at timestamptz default now()
+);
+
+-- ---------- TORNEOS ----------
+create table if not exists public.torneos (
+  sport text primary key check (sport in ('futbol','voley')),
+  config jsonb not null default '{}'::jsonb,
+  fee_cents int not null default 0,
+  drawn_at timestamptz
+);
+insert into public.torneos (sport) values ('futbol'), ('voley') on conflict do nothing;
+create table if not exists public.teams (
+  id uuid primary key default gen_random_uuid(),
+  sport text not null check (sport in ('futbol','voley')),
+  name text not null,
+  grp text,
+  lot double precision not null default random(),   -- sorteo para el último desempate
+  created_at timestamptz default now()
+);
+-- Contacto y pago de cada equipo: solo lo ven los admin y los responsables de ese deporte
+create table if not exists public.team_admin (
+  team_id uuid primary key references public.teams(id) on delete cascade,
+  contact text,
+  phone text,
+  players text,
+  paid boolean not null default false,
+  paid_cents int not null default 0,
+  paid_at timestamptz
+);
+create table if not exists public.matches (
+  id uuid primary key default gen_random_uuid(),
+  sport text not null check (sport in ('futbol','voley')),
+  phase text not null default 'grupo' check (phase in ('grupo','ko','extra')),
+  grp text,
+  round int not null default 1,
+  slot text,                                    -- hueco del cuadro: R8-1, R4-1, R2-1 (final), R3-1 (3.er puesto)
+  home_id uuid references public.teams(id) on delete set null,
+  away_id uuid references public.teams(id) on delete set null,
+  home_src text,                                -- de dónde sale: 1A, 2B, W:R4-1, L:R4-1
+  away_src text,
+  score_h int, score_a int,
+  pen_h int, pen_a int,
+  court text,
+  start_time text,
+  dur int not null default 20,
+  status text not null default 'prog' check (status in ('prog','live','done')),
+  referee text,
+  created_at timestamptz default now()
+);
+
+-- ---------- DINERO ----------
+create table if not exists public.products (
+  id uuid primary key default gen_random_uuid(),
+  cat text not null default 'comida' check (cat in ('comida','bebida','cafe')),
+  name text not null,
+  price_cents int not null default 0,
+  active boolean not null default true,
+  sort int not null default 100
+);
+create table if not exists public.tickets (
+  id uuid primary key default gen_random_uuid(),
+  num bigint generated by default as identity,
+  items jsonb not null,                         -- [{id,name,n,c}]
+  total_cents int not null check (total_cents >= 0),
+  pay text not null default 'efectivo' check (pay in ('efectivo','bizum')),
+  voided boolean not null default false,
+  created_by uuid default auth.uid(),
+  created_at timestamptz default now()
+);
+create table if not exists public.gastos (
+  id uuid primary key default gen_random_uuid(),
+  cat text not null default 'comida' check (cat in ('comida','bebida','colegio','otros')),
+  concept text not null,
+  price_cents int not null default 0,
+  qty numeric not null default 1,
+  unit text,
+  bought boolean not null default true,         -- false = previsto, todavía no se ha pagado
+  created_at timestamptz default now()
+);
+create table if not exists public.cartera (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('prestamo','donacion')),   -- prestamo = se devuelve entero
+  concept text not null,
+  amount_cents int not null check (amount_cents >= 0),
+  returned boolean not null default false,
+  created_at timestamptz default now()
+);
+create table if not exists public.ingresos (
+  id uuid primary key default gen_random_uuid(),
+  area text references public.areas(key) on delete set null,
+  concept text not null,
+  amount_cents int not null,
+  created_by uuid default auth.uid(),
+  created_at timestamptz default now()
+);
+create table if not exists public.vendors (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  sells text,
+  spot text,
+  phone text,
+  created_at timestamptz default now()
+);
+
+-- ---------- APUNTADOS DESDE EL ENLACE PÚBLICO ----------
+create table if not exists public.signups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  surname text not null,
+  email text not null,
+  activities text[] not null default '{}',
+  detail text,                                  -- nombre del equipo, qué vende, etc.
+  companions int not null default 0,
+  realidad text,
+  consent_at timestamptz not null default now(),
+  status text not null default 'pending' check (status in ('pending','ok','no')),
+  mailed_at timestamptz,
+  admin_notified boolean not null default false,
+  created_at timestamptz default now()
+);
+
+-- ---------- AVISOS, COPIAS E INTERNOS ----------
+create table if not exists public.announcements (
+  id uuid primary key default gen_random_uuid(),
+  created_at timestamptz default now(),
+  author uuid default auth.uid() references auth.users(id) on delete set null,
+  title text,
+  body text not null,
+  audience text not null default 'all' check (audience in ('all','admins'))
+);
+create table if not exists public.push_subscriptions (
+  endpoint text primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  p256dh text not null,
+  auth text not null,
+  created_at timestamptz default now()
+);
+create table if not exists public.backups (
+  id bigint generated always as identity primary key,
+  created_at timestamptz default now(),
+  data jsonb not null
+);
+create table if not exists public.cron_state (key text primary key, value text, updated_at timestamptz default now());
+create table if not exists public.app_secrets (key text primary key, value text not null);   -- solo la usa la función de avisos
+insert into public.app_secrets values ('cron_secret', replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', '')) on conflict do nothing;
+
+-- ---------- FUNCIONES ----------
+create or replace function public.is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and is_admin and status = 'approved');
+$$;
+create or replace function public.is_approved() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from profiles where id = auth.uid() and status = 'approved');
+$$;
+create or replace function public.my_member() returns uuid
+language sql stable security definer set search_path = public as $$
+  select member_id from profiles where id = auth.uid() and status = 'approved';
+$$;
+-- ¿Soy responsable de esta actividad? (los admin lo son de todas)
+create or replace function public.manages(a text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (select 1 from assignments where area = a and is_manager and member_id = public.my_member());
+$$;
+create or replace function public.in_area(a text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select public.is_admin() or exists (select 1 from assignments where area = a and member_id = public.my_member());
+$$;
+create or replace function public.team_sport(t uuid) returns text
+language sql stable security definer set search_path = public as $$ select sport from teams where id = t; $$;
+
+create or replace function public.username_available(u text) returns boolean
+language sql stable security definer set search_path = public as $$
+  select not exists (select 1 from profiles where lower(username) = lower(u));
+$$;
+
+-- Quién está ahora mismo en la jornada (sin horas ni dinero)
+create or replace function public.presentes() returns setof uuid
+language sql stable security definer set search_path = public as $$
+  select member_id from attendance where public.is_approved() and status = 'present' and "leave" is null
+    and (select status from jornada where id = 1) = 'en_curso';
+$$;
+
+-- Fichar llegada o salida con el QR que enseña el responsable
+create or replace function public.fichar(p_kind text, p_code text) returns text
+language plpgsql security definer set search_path = public as $$
+declare mid uuid; j record; c record; a record; hm text;
+begin
+  mid := public.my_member();
+  if mid is null then raise exception 'Tu usuario no está asociado a ningún nombre de la lista'; end if;
+  select * into j from jornada where id = 1;
+  if j.status <> 'en_curso' then raise exception 'Ahora mismo no se está pasando lista'; end if;
+  select * into c from checkin_codes where kind = p_kind;
+  if c is null or (p_code is distinct from c.code and p_code is distinct from c.prev) or c.updated_at < now() - interval '20 seconds' then
+    raise exception 'Código caducado. Escanea el QR otra vez';
+  end if;
+  select * into a from attendance where member_id = mid;
+  hm := to_char(now() at time zone 'Europe/Madrid', 'HH24:MI');
+  if p_kind = 'in' then
+    if a is not null and a.status = 'present' then return coalesce(a.arrive, j.list_start); end if;
+    insert into attendance (member_id, status, arrive) values (mid, 'present', hm)
+      on conflict (member_id) do update set status = 'present', arrive = excluded.arrive, "leave" = null;
+  else
+    if a is null or a.status <> 'present' then raise exception 'No constas como llegado: pide que te marquen primero'; end if;
+    if a."leave" is not null then return a."leave"; end if;
+    update attendance set "leave" = hm where member_id = mid;
+  end if;
+  return hm;
+end $$;
+
+-- Datos que ve cualquiera con el enlace «Apúntate» (nada personal)
+create or replace function public.jornada_publica() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('title', title, 'date', date, 'start_time', start_time, 'place', place, 'address', address,
+    'lat', lat, 'lng', lng, 'info', info, 'signup_open', signup_open,
+    'options', (select coalesce(jsonb_agg(jsonb_build_object('key', key, 'label', public_label, 'icon', icon) order by sort), '[]'::jsonb)
+                from areas where active and coalesce(public_label, '') <> ''))
+  from jornada where id = 1;
+$$;
+create or replace function public.apuntarse(p jsonb) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare v_id uuid; v_mail text; v_name text; v_sur text; v_act text[];
+begin
+  if not (select signup_open from jornada where id = 1) then raise exception 'Las inscripciones están cerradas'; end if;
+  v_name := left(trim(coalesce(p->>'name','')), 60); v_sur := left(trim(coalesce(p->>'surname','')), 80);
+  v_mail := lower(left(trim(coalesce(p->>'email','')), 120));
+  if length(v_name) < 2 or length(v_sur) < 2 then raise exception 'Escribe tu nombre y apellidos'; end if;
+  if v_mail !~ '^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$' then raise exception 'El correo no parece correcto'; end if;
+  if coalesce((p->>'consent')::boolean, false) is not true then raise exception 'Falta aceptar el uso de tus datos'; end if;
+  select coalesce(array_agg(a.key), '{}') into v_act from areas a
+    where a.active and coalesce(a.public_label,'') <> '' and (p->'activities') ? a.key;
+  if cardinality(v_act) = 0 then raise exception 'Elige al menos una actividad o motivo'; end if;
+  if exists (select 1 from signups where email = v_mail and lower(name) = lower(v_name) and lower(surname) = lower(v_sur) and status <> 'no') then
+    raise exception 'Ya estabas apuntado con este nombre y correo'; end if;
+  -- Freno contra envíos masivos
+  if (select count(*) from signups where email = v_mail) >= 8 or (select count(*) from signups where created_at > now() - interval '10 minutes') >= 80 then
+    raise exception 'Demasiados apuntes seguidos. Prueba dentro de unos minutos'; end if;
+  insert into signups (name, surname, email, activities, detail, companions, realidad)
+  values (v_name, v_sur, v_mail, v_act, nullif(left(trim(coalesce(p->>'detail','')), 300), ''),
+    greatest(0, least(50, coalesce((p->>'companions')::int, 0))), nullif(left(trim(coalesce(p->>'realidad','')), 120), ''))
+  returning id into v_id;
+  return v_id;
+end $$;
+
+create or replace function public.claim_push(p_endpoint text, p_p256dh text, p_auth text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null or not public.is_approved() then raise exception 'No autorizado'; end if;
+  delete from push_subscriptions where endpoint = p_endpoint and user_id <> auth.uid();
+  insert into push_subscriptions (endpoint, user_id, p256dh, auth) values (p_endpoint, auth.uid(), p_p256dh, p_auth)
+  on conflict (endpoint) do update set p256dh = excluded.p256dh, auth = excluded.auth, user_id = excluded.user_id;
+end $$;
+create or replace function public.push_counts() returns table(user_id uuid, n bigint)
+language sql stable security definer set search_path = public as $$
+  select s.user_id, count(*) from push_subscriptions s where public.is_admin() group by s.user_id;
+$$;
+create or replace function public.set_my_email(p_email text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'No autorizado'; end if;
+  if trim(p_email) !~ '^[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+$' then raise exception 'El correo no parece correcto'; end if;
+  update profiles set email = lower(trim(p_email)) where id = auth.uid();
+end $$;
+create or replace function public.admin_set_password(uid uuid, new_password text) returns void
+language plpgsql security definer set search_path = public, extensions as $$
+begin
+  if not public.is_admin() then raise exception 'Solo administradores'; end if;
+  if length(new_password) < 6 then raise exception 'La contraseña debe tener al menos 6 caracteres'; end if;
+  update auth.users set encrypted_password = extensions.crypt(new_password, extensions.gen_salt('bf')), updated_at = now() where id = uid;
+end $$;
+
+-- Al registrarse queda «pendiente». El PRIMERO que se registra es administrador.
+create or replace function public.handle_new_user() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare first_user boolean;
+begin
+  perform pg_advisory_xact_lock(7321);
+  select not exists (select 1 from profiles where is_admin) into first_user;
+  insert into profiles (id, full_name, username, email, status, is_admin)
+  values (new.id, left(coalesce(new.raw_user_meta_data->>'full_name', ''), 100),
+    lower(coalesce(new.raw_user_meta_data->>'username', split_part(new.email, '@', 1))),
+    lower(nullif(trim(coalesce(new.raw_user_meta_data->>'contact_email', '')), '')),
+    case when first_user then 'approved' else 'pending' end, first_user);
+  return new;
+end $$;
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created after insert on auth.users for each row execute function public.handle_new_user();
+
+-- ---------- PERMISOS (Row Level Security) ----------
+do $$ declare t text; r record; begin
+  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','checkin_codes','torneos','teams','team_admin','matches',
+    'products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets'] loop
+    execute format('alter table public.%I enable row level security', t);
+    for r in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
+      execute format('drop policy %I on public.%I', r.policyname, t);
+    end loop;
+  end loop;
+  -- Los administradores lo gestionan todo
+  foreach t in array array['members','jornada','settings','areas','assignments','attendance','checkin_codes','torneos','teams','team_admin','matches',
+    'products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','backups'] loop
+    execute format('create policy adm on public.%I for all using (public.is_admin()) with check (public.is_admin())', t);
+  end loop;
+  -- Lo que ven todos los usuarios aceptados
+  foreach t in array array['members','jornada','settings','areas','assignments','torneos','teams','matches','products','vendors'] loop
+    execute format('create policy lee on public.%I for select using (public.is_approved())', t);
+  end loop;
+end $$;
+
+create policy ve on public.profiles for select using (id = auth.uid() or public.is_admin());
+create policy cambia on public.profiles for update using (public.is_admin()) with check (public.is_admin());
+create policy borra on public.profiles for delete using (public.is_admin());
+create policy mia on public.attendance for select using (member_id = public.my_member());
+create policy lee on public.announcements for select using (public.is_approved() and (audience = 'all' or public.is_admin()));
+create policy mio on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Responsables: cada uno su actividad (no pueden nombrar a otros responsables)
+create policy resp_i on public.assignments for insert with check (public.manages(area) and not is_manager);
+create policy resp_u on public.assignments for update using (public.manages(area) and not is_manager) with check (public.manages(area) and not is_manager);
+create policy resp_d on public.assignments for delete using (public.manages(area) and not is_manager);
+create policy resp on public.torneos for update using (public.manages(sport)) with check (public.manages(sport));
+create policy resp on public.teams for all using (public.manages(sport)) with check (public.manages(sport));
+create policy resp on public.matches for all using (public.manages(sport)) with check (public.manages(sport));
+create policy resp on public.team_admin for all using (public.manages(public.team_sport(team_id))) with check (public.manages(public.team_sport(team_id)));
+create policy resp on public.products for all using (public.manages('barra') or public.manages('caja')) with check (public.manages('barra') or public.manages('caja'));
+create policy resp on public.vendors for all using (public.manages('mercadillo')) with check (public.manages('mercadillo'));
+-- Caja: cobra cualquiera que esté asignado a la caja; anulan los responsables
+create policy caja_ve on public.tickets for select using (public.in_area('caja') or public.manages('barra'));
+create policy caja_i on public.tickets for insert with check (public.in_area('caja') and created_by = auth.uid());
+create policy caja_u on public.tickets for update using (public.manages('caja')) with check (public.manages('caja'));
+-- Ingresos de cada actividad (bingo, tómbola…): los apunta su responsable
+create policy resp on public.ingresos for all using (public.manages(area)) with check (public.manages(area));
+-- Apuntados: cada responsable ve los de su actividad; la capilla, todo su equipo
+create policy resp on public.signups for select using (
+  exists (select 1 from unnest(activities) x where public.manages(x)) or ('capilla' = any(activities) and public.in_area('capilla')));
+
+-- ---------- TIEMPO REAL ----------
+do $$ declare t text; begin
+  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'] loop
+    begin execute format('alter publication supabase_realtime add table public.%I', t); exception when others then null; end;
+  end loop;
+end $$;
+
+-- ---------- ACCESO A TABLAS Y FUNCIONES ----------
+grant usage on schema public to anon, authenticated, service_role;
+revoke all on all tables in schema public from anon;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+revoke all on public.app_secrets, public.cron_state from anon, authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+revoke execute on all functions in schema public from public, anon;
+grant execute on all functions in schema public to authenticated, service_role;
+grant execute on function public.jornada_publica(), public.apuntarse(jsonb), public.username_available(text) to anon;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
+
+-- ---------- DATOS DE PARTIDA (del Excel del año pasado; solo la primera vez) ----------
+do $$ begin
+  if exists (select 1 from public.app_secrets where key = 'datos_iniciales') then return; end if;
+  insert into public.areas (key, name, icon, roles, sort, active, public_label) values
+    ('futbol','Fútbol sala','⚽','["Encargado","Árbitro","Clasificaciones","Balones"]',10,true,'Fútbol sala (apuntar un equipo)'),
+    ('voley','Voleibol','🏐','["Encargado","Árbitro","Clasificaciones","Balones"]',20,true,'Voleibol (apuntar un equipo)'),
+    ('barra','Barra','🍔','["Encargado","Cocinero","Ayudante de barra"]',30,true,null),
+    ('caja','Caja de tickets','🎟️','["Encargado","Cajero"]',40,true,null),
+    ('capilla','Capilla','🙏','["Encargado","Organizar el rosario","Avisar a los asistentes"]',50,true,'Rezo del rosario en la capilla'),
+    ('organizacion','Organización general','🧹','["Recados","Balones que salen del colegio","Tirar la basura","Limpieza y recogida","Puerta de acceso","Llaves del garaje","Cuestiones organizativas","Otros"]',60,true,null),
+    ('mercadillo','Mercadillo','🛍️','["Encargado","Ayudante"]',70,true,'Mercadillo (vender mis cosas)'),
+    ('bingo','Bingo','🎱','["Encargado","Ayudante"]',80,true,null),
+    ('asistir','Asistir','👋','["Encargado"]',90,true,'Venir a pasar el día'),
+    ('tombola','Tómbola','🎁','["Encargado","Ayudante"]',110,false,null),
+    ('arco','Tiro con arco','🏹','["Encargado","Ayudante"]',120,false,null),
+    ('pato','Pesca del pato','🦆','["Encargado","Ayudante"]',130,false,null),
+    ('metalico','Rompecabezas metálico','🧩','["Encargado","Ayudante"]',140,false,null),
+    ('puzzle','Concurso de puzzle','🧩','["Encargado","Ayudante"]',150,false,null),
+    ('enigmas','Enigmas matemáticos','🔢','["Encargado","Ayudante"]',160,false,null),
+    ('futbolin','Futbolín','🕹️','["Encargado","Ayudante"]',170,false,null),
+    ('fifa','Torneo FIFA','🎮','["Encargado","Ayudante"]',180,false,null),
+    ('impostor','Juego del impostor','🕵️','["Encargado","Ayudante"]',190,false,null)
+  on conflict do nothing;
+  insert into public.products (cat, name, price_cents, sort) values
+    ('comida','Tortilla',250,1), ('comida','Montadito de lomo',250,2), ('comida','Montadito de pollo al whisky',250,3), ('comida','Hamburguesa',250,4),
+    ('comida','Bocadillo mexicano',300,5), ('comida','Papas aliñás',250,6), ('comida','Tortilla de camarones',300,7), ('comida','Paella',300,8),
+    ('bebida','Cerveza',100,1), ('bebida','Cerveza sin',100,2), ('bebida','Coca-Cola',100,3), ('bebida','Coca-Cola Zero',100,4),
+    ('bebida','Fanta naranja',100,5), ('bebida','Fanta limón',100,6), ('bebida','Agua',100,7), ('bebida','Tinto con Casera',100,8),
+    ('cafe','Café',0,1), ('cafe','Dulces',0,2);
+  insert into public.gastos (cat, concept, price_cents, qty, unit, bought) values
+    ('comida','Pollo',570,11,'kg',false), ('comida','Cabeza de lomo',377,20,'kg',false), ('comida','Hamburguesas',1095,3,'cajas de 32',false),
+    ('comida','Tortilla',699,15,'tortillas de 1,3 kg',false), ('comida','Pan',19,500,'piezas',false),
+    ('colegio','Alquiler del colegio',15000,1,null,false), ('colegio','Persona que nos lo deja',5000,1,null,false);
+  insert into public.app_secrets values ('datos_iniciales', now()::text);
+end $$;
+
+-- ---------- PERFILES QUE FALTEN ----------
+insert into public.profiles (id, full_name, username, status, is_admin)
+select u.id, coalesce(u.raw_user_meta_data->>'full_name', ''), lower(coalesce(u.raw_user_meta_data->>'username', split_part(u.email, '@', 1))), 'pending', false
+from auth.users u where not exists (select 1 from public.profiles p where p.id = u.id) on conflict do nothing;
+update public.profiles set status = 'approved', is_admin = true
+where id = (select id from public.profiles order by created_at limit 1) and not exists (select 1 from public.profiles where is_admin);
+
+-- ---------- AVISOS AUTOMÁTICOS (cada 5 minutos) ----------
+do $$ begin
+  create extension if not exists pg_cron;
+  create extension if not exists pg_net;
+  perform cron.schedule('jornada-avisos', '*/5 * * * *', $c$
+    select net.http_post(url := u.value, body := '{"type":"reminders"}'::jsonb,
+      headers := jsonb_build_object('Content-Type','application/json','x-cron-secret', s.value))
+    from public.app_secrets u, public.app_secrets s where u.key = 'fn_url' and s.key = 'cron_secret' $c$);
+exception when others then raise notice 'Avisos automáticos sin programar: %', sqlerrm; end $$;
+
+select 'Listo ✅' as resultado;
