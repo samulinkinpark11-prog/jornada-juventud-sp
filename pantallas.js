@@ -77,7 +77,7 @@ function vMapa(){
   const lives=D.matches.filter(m=>m.status==='live').sort(mSort), n=k=>whoNow(k).length;
   const gente=k=>n(k)?plural(n(k),'persona')+(J().status==='en_curso'?' ahora':''):'Sin gente asignada';
   const chip=(k,i,t,d)=>`<button class="tile" data-act="place" data-v="${k}"><span class="em">${i}</span><b>${t}</b>${d}</button>`;
-  return `<div class="pt"><h2>Mapa del colegio</h2></div><p class="hint" style="margin:-6px 0 10px">Toca una pista o la barra para ver qué pasa allí.</p>
+  return `<div class="pt"><h2>Mapa del colegio</h2></div><p class="hint" style="margin:-6px 0 10px">Toca una pista, la barra o la caja para ver qué pasa allí.</p>
   <div class="mapa"><svg viewBox="236 -6 764 890" role="group" aria-label="Plano del colegio">
     <path d="M806 -6L1000 218V-6zM1000 596L842 772 890 822 836 884H1000z" fill="#D3DBE8"/>
     <g font-size="19" fill="#5E6C89"><text transform="translate(842 14) rotate(49)">C/ Esperanza de Triana</text><text transform="translate(906 850) rotate(-49)">C/ Evangelista</text></g>
@@ -86,9 +86,9 @@ function vMapa(){
     <path d="M262 470A135 135 0 1 1 372 655L352 580A60 60 0 1 0 322 500z" fill="#E3C3A4"/><text x="352" y="546" font-size="19" fill="#6B4C30" text-anchor="middle">Teatro</text>
     <path d="M430 762L560 640 700 780 596 884H400z" fill="#D9DEE8"/>
     <g class="z" data-act="place" data-v="vestuario" role="button" tabindex="0" aria-label="Vestuario"><rect x="-58" y="-30" width="116" height="60" rx="4" fill="#7B4FC0" transform="translate(673 68) rotate(-40)"/>${lbl(676,64,'Vestuario')}</g>
-    <g class="z" data-act="place" data-v="barra" role="button" tabindex="0" aria-label="Barra"><ellipse rx="143" ry="70" fill="#FFC62E" stroke="#fff" stroke-width="4" transform="translate(414 392) rotate(37.6)"/>${lbl(376,356,'🍔 Barra')}</g>
+    <g class="z" data-act="place" data-v="barra" role="button" tabindex="0" aria-label="Barra"><path d="M0 -70A143 70 0 0 0 0 70Z" fill="#FFC62E" transform="translate(414 392) rotate(37.6)"/>${lbl(376,356,'🍔 Barra')}</g>
     ${Z.map(court).join('')}
-    <g class="z" data-act="place" data-v="caja" role="button" tabindex="0" aria-label="Caja de tickets">${lbl(446,428,'🎟️ Caja')}</g>
+    <g class="z" data-act="place" data-v="caja" role="button" tabindex="0" aria-label="Caja de tickets"><path d="M0 -70A143 70 0 0 1 0 70Z" fill="#FF9F45" transform="translate(414 392) rotate(37.6)"/><g fill="none" stroke="#fff" stroke-width="4" transform="translate(414 392) rotate(37.6)" pointer-events="none"><ellipse rx="143" ry="70"/><path d="M0 -70V70"/></g>${lbl(446,428,'🎟️ Caja')}</g>
     <g class="z" data-act="place" data-v="entrada" role="button" tabindex="0" aria-label="Entrada"><circle cx="847" cy="822" r="24" fill="#0A3FA8" stroke="#fff" stroke-width="4"/><path d="M847 834v-22M838 821l9-10 9 10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>${lbl(700,846,'Entrada: puerta azul',0,'#0A3FA8')}</g>
   </svg></div>
   <div class="tiles">${chip('barra','🍔','Barra',gente('barra'))}${chip('caja','🎟️','Caja de tickets',gente('caja'))}${chip('capilla','🙏','Capilla',J().rosario_time?'Rosario a las '+J().rosario_time:'Hora del rosario por fijar')}${chip('menu','📋','Menú y precios',plural(D.products.filter(p=>p.active&&p.price_cents).length,'producto'))}</div>
