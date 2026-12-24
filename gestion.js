@@ -3,6 +3,7 @@ const SIN_INGRESOS = ['futbol','voley','barra','caja','capilla','mercadillo','or
 const GEST=[
   {k:'lista',i:'✅',t:'Pasar lista',d:()=>({preparacion:'Para el día de la Jornada',en_curso:plural(D.here.size,'presente')}[J().status]||'Terminada'),ok:isAdmin,v:vLista},
   {k:'caja',i:'🎟️',t:'Caja de tickets',d:()=>eur(M.cuentas(D).ventas),ok:()=>inArea('caja'),v:vCaja},
+  {k:'barra',i:'🔔',t:'Pedidos de la barra',d:()=>plural(D.comandas.filter(c=>c.status==='lista').length,'listo para cantar','listos para cantar'),n:()=>D.comandas.filter(c=>c.status==='nueva').length,ok:()=>PED()&&(inArea('barra')||inArea('caja')),v:()=>vBarra()},
   {k:'apuntados',i:'📝',t:'Apuntados',d:()=>plural(gente(D.signups.filter(s=>s.status==='ok')),'persona'),n:()=>D.signups.filter(s=>s.status==='pending').length,ok:isAdmin,v:vApuntados},
   {k:'equipo',i:'👥',t:'Equipo y usuarios',d:()=>plural(activos().length,'persona'),n:()=>D.profiles.filter(p=>p.status==='pending').length,ok:isAdmin,v:vEquipo},
   {k:'tareas',i:'📋',t:'Actividades y tareas',d:()=>plural(D.assignments.length,'tarea repartida','tareas repartidas'),ok:()=>isAdmin()||mine().some(a=>a.is_manager),v:vTareas},
@@ -52,7 +53,7 @@ function stopQr(){ if(qrT){ clearInterval(qrT); qrT=null; } }
 function stopScan(){ if(scanR){ cancelAnimationFrame(scanR); scanR=null; } if(scanS){ scanS.getTracks().forEach(t=>t.stop()); scanS=null; } }
 async function showQr(k){
   k=k==='out'?'out':'in';
-  try{ await loadScript('https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js','qrcode'); }catch(e){ return toast('📴 Sin cobertura: no se puede mostrar el QR'); }
+  try{ await loadScript('lib/qrcode.js','qrcode'); }catch(e){ return toast('📴 Sin cobertura: no se puede mostrar el QR'); }
   sheet(`<div class="seg" style="margin-right:50px"><button class="${k==='in'?'on':''}" data-act="showQr" data-v="in">Llegada</button><button class="${k==='out'?'on':''}" data-act="showQr" data-v="out">Salida</button></div><h2>QR de ${k==='in'?'llegada':'salida'}</h2><div class="qr" id="qrB"></div><p class="hint" id="qrI" style="text-align:center">El código cambia cada 5 segundos.</p><p class="hint">Cada uno lo escanea desde <b>Mi panel</b>. A quien no tenga la app, márcalo a mano en la lista.</p>`);
   const box=$('qrB'); let prev=null, run=false;
   const tick=async()=>{
@@ -67,7 +68,7 @@ async function showQr(k){
 async function startScan(k){
   if(!navigator.onLine) return toast('📴 Necesitas cobertura para fichar');
   if(!navigator.mediaDevices) return toast('Este móvil no deja usar la cámara. Pide que te marquen a mano.');
-  try{ await loadScript('https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js','jsQR'); }catch(e){ return toast('📴 Sin cobertura: no se puede abrir el escáner'); }
+  try{ await loadScript('lib/jsQR.js','jsQR'); }catch(e){ return toast('📴 Sin cobertura: no se puede abrir el escáner'); }
   sheet(`<h2>Escanea el QR de ${k==='out'?'salida':'llegada'}</h2><div style="border-radius:18px;overflow:hidden;background:#000;aspect-ratio:1;max-width:340px;margin:0 auto"><video id="scV" playsinline muted style="width:100%;height:100%;object-fit:cover"></video></div><p id="scI" class="hint" style="text-align:center">Apunta al QR que enseña quien pasa lista.</p><canvas id="scC" hidden></canvas>`);
   let st; try{ st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); }catch(e){ if($('scI')) $('scI').textContent='No se ha podido abrir la cámara. Mira en Ajustes del móvil que la app tenga permiso.'; return; }
   const v=$('scV'), c=$('scC'); if(!v){ st.getTracks().forEach(t=>t.stop()); return; }
@@ -101,7 +102,7 @@ function vCaja(){
     ${tot?`<div class="card" style="margin:12px 0 0"><h2>Ticket</h2>${Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return `<div class="li"><span class="g">${esc(p.name)}</span><button class="ic" data-act="posSub" data-id="${id}" aria-label="Quitar uno">−</button><b style="min-width:22px;text-align:center">${n}</b><button class="ic" data-act="posAdd" data-id="${id}" aria-label="Añadir uno">＋</button><span class="r" style="min-width:62px">${eur(n*p.price_cents)}</span></div>`; }).join('')}
       <div class="row" style="margin-top:10px"><div><label for="posG" style="margin-top:0">Me dan (€)</label><input id="posG" data-in="given" inputmode="decimal" value="${esc(given)}" placeholder="0,00"></div><div><label style="margin-top:0">Vuelta</label><div id="posV" style="font:800 27px var(--tit)">${vuelta(toCents(given),tot)}</div></div></div></div>
       <div class="cobro"><div class="row"><div class="tot">${eur(tot)}</div><button class="btn sol" data-act="cobrar" data-v="efectivo">Cobrar</button><button class="btn sec" data-act="cobrar" data-v="bizum">Bizum</button></div></div>`:''}
-    <div class="card" style="margin-top:20px"><h2>Últimos tickets</h2><p class="hint" style="margin-top:-4px">${plural(ts.filter(t=>!t.voided).length,'ticket')} · ${eur(M.cuentas(D).ventas)}</p>${ts.slice(0,15).map(t=>`<button class="li" data-act="ticket" data-id="${t.id}"><span class="g"><b>${t.num?'Nº '+t.num:'Por subir'}</b> <span class="det">${new Date(t.created_at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${t.pay==='bizum'?' · Bizum':''}</span><br><span class="det">${esc(t.items.map(i=>i.n+' '+i.name).join(', '))}</span></span>${t.voided?'<span class="tag abs">Anulado</span>':`<span class="r">${eur(t.total_cents)}</span>`}</button>`).join('')||'<p class="muted" style="margin:0">Todavía no se ha cobrado nada.</p>'}</div>`;
+    <div class="card" style="margin-top:20px"><h2>Últimos tickets</h2><p class="hint" style="margin-top:-4px">${plural(ts.filter(t=>!t.voided).length,'ticket')} · ${eur(M.cuentas(D).ventas)}</p>${ts.slice(0,15).map(t=>`<button class="li" data-act="ticket" data-id="${t.id}"><span class="g"><b>${t.num?'Nº '+t.num:'Por subir'}</b> <span class="det">${new Date(t.created_at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${t.pay==='bizum'?' · Bizum':''}</span><br><span class="det">${esc(t.items.map(i=>i.n+' '+i.name).join(', '))}</span></span>${t.voided?'<span class="tag abs">Anulado</span>':`${PED()?(porPedir(t)?'<span class="tag late">Le queda</span>':'<span class="tag ok">Todo pedido</span>'):''}<span class="r">${eur(t.total_cents)}</span>`}</button>`).join('')||'<p class="muted" style="margin:0">Todavía no se ha cobrado nada.</p>'}</div>`;
 }
 
 /* ---------- apuntados ---------- */
@@ -256,7 +257,7 @@ async function excel(el){
     hoja('Gastos',['Tipo','Concepto','Precio','Cantidad','Unidad','Total','Estado'],D.gastos.map(g=>[CG[g.cat],g.concept,e(g.price_cents),Number(g.qty),g.unit||'',e(M.gastoTotal(g)),g.bought?'Pagado':'Previsto']),[2,5]);
     hoja('Cartera',['Tipo','Concepto','Importe','Devuelto'],D.cartera.map(x=>[x.kind==='prestamo'?'Adelanto':'Donación',x.concept,e(x.amount_cents),x.returned?'Sí':'']),[2]);
     hoja('Ventas',['Producto','Unidades','Importe'],vendido().map(x=>[x.name,x.n,e(x.c)]),[2]);
-    hoja('Tickets',['Nº','Hora','Productos','Pago','Importe','Anulado'],D.tickets.map(t=>[t.num||'',new Date(t.created_at).toLocaleString('es-ES'),t.items.map(i=>i.n+' '+i.name).join(', '),t.pay,e(t.total_cents),t.voided?'Sí':'']),[4]);
+    hoja('Tickets',['Nº','Hora','Productos','Pago','Importe','Anulado','Sin recoger'],D.tickets.map(t=>[t.num||'',new Date(t.created_at).toLocaleString('es-ES'),t.items.map(i=>i.n+' '+i.name).join(', '),t.pay,e(t.total_cents),t.voided?'Sí':'',PED()?porPedir(t):'']),[4]);
     hoja('Otras ganancias',['Actividad','Concepto','Importe'],D.ingresos.map(x=>[x.area?area(x.area).name:'',x.concept,e(x.amount_cents)]),[2]);
     hoja('Equipos',['Deporte','Equipo','Grupo','Contacto','Teléfono o correo','Pagado','Importe'],D.teams.map(t=>{ const a=find('team_admin',t.id)||{}; return [SP[t.sport].n,t.name,t.grp||'',a.contact||'',a.phone||'',a.paid?'Sí':'No',e(a.paid?a.paid_cents:0)]; }),[6]);
     hoja('Partidos',['Deporte','Fase','Hora','Pista','Equipo 1','Equipo 2','Resultado','Árbitro'],[...D.matches].sort(mSort).map(m=>[SP[m.sport].n,mInfo(m),m.start_time||'',m.court||'',tn(m.home_id),tn(m.away_id),m.score_h!=null?`${m.score_h}-${m.score_a}${m.pen_h!=null?` (${m.pen_h}-${m.pen_a})`:''}`:'',m.referee||'']));
@@ -277,4 +278,4 @@ function vAjustes(){
   <div class="card"><h2>Copia de seguridad</h2><button class="btn sec" style="margin:0" data-act="backup">Guardar una copia ahora</button><p class="hint">También se guarda sola al terminar y al repartir.</p></div>
   <div class="card"><h2>Volver a empezar</h2><p class="muted" style="margin:0">Para después de hacer pruebas. No toca el equipo, las tareas ni el menú.</p><button class="btn danger" data-act="resetAsk">Borrar datos de prueba…</button></div>`;
 }
-async function backup(){ try{ const data={fecha:new Date().toISOString(),version:VERSION}; ['jornada','settings','profiles',...LISTS.filter(t=>t!=='signups')].forEach(t=>{ data[t]=D[t]; }); await q(sb.from('backups').insert({data}),true); return true; }catch(e){ return false; } }
+async function backup(){ try{ const data={fecha:new Date().toISOString(),version:VERSION}; ['jornada','settings','profiles','comandas',...LISTS.filter(t=>t!=='signups')].forEach(t=>{ data[t]=D[t]; }); await q(sb.from('backups').insert({data}),true); return true; }catch(e){ return false; } }

@@ -163,6 +163,26 @@ create table if not exists public.tickets (
   created_by uuid default auth.uid(),
   created_at timestamptz default now()
 );
+-- Pedidos: cada ticket lleva una clave secreta (la del QR) y se recoge en una o varias comandas
+create or replace function public.nuevo_token() returns text language sql volatile set search_path = public as $$
+  select string_agg(substr('ABCDEFGHJKLMNPQRSTUVWXYZ23456789', 1 + (get_byte(b, i) % 32), 1), '')
+  from (select decode(replace(gen_random_uuid()::text || gen_random_uuid()::text, '-', ''), 'hex') b) x, unnest(array[0,1,2,3,4,5,10,11,12,13,14,15]) i;
+$$;
+alter table public.tickets add column if not exists token text not null default public.nuevo_token();
+create unique index if not exists tickets_token on public.tickets(token);
+alter table public.jornada add column if not exists bar_code text not null default public.nuevo_token();   -- el QR impreso de la barra
+create table if not exists public.comandas (
+  id uuid primary key default gen_random_uuid(),
+  ticket_id uuid not null references public.tickets(id) on delete cascade,
+  num bigint not null,
+  items jsonb not null,                         -- [{id,name,n}]
+  status text not null default 'nueva' check (status in ('nueva','lista','entregada','devuelta')),
+  source text not null default 'cliente' check (source in ('cliente','barra','caja')),
+  created_at timestamptz not null default now(),
+  ready_at timestamptz,
+  done_at timestamptz
+);
+create index if not exists comandas_ticket on public.comandas(ticket_id);
 create table if not exists public.gastos (
   id uuid primary key default gen_random_uuid(),
   cat text not null default 'comida' check (cat in ('comida','bebida','colegio','otros')),
@@ -338,6 +358,90 @@ begin
   return v_id;
 end $$;
 
+-- ---------- PEDIDOS DE LA BARRA ----------
+-- Lo que queda por pedir de un ticket
+create or replace function public.ticket_queda(p_id uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', i->>'id', 'name', i->>'name', 'n', (i->>'n')::int, 'c', (i->>'c')::int,
+      'queda', (i->>'n')::int - coalesce((select sum((x->>'n')::int) from comandas k, jsonb_array_elements(k.items) x
+        where k.ticket_id = p_id and k.status <> 'devuelta' and x->>'id' = i->>'id'), 0)) order by o), '[]'::jsonb)
+  from tickets t, jsonb_array_elements(t.items) with ordinality e(i, o) where t.id = p_id;
+$$;
+-- Crea la comanda. Bloquea el ticket mientras tanto: así nadie puede pedir dos veces lo mismo.
+create or replace function public.crear_comanda(p_ticket uuid, p_items jsonb, p_id uuid, p_source text, p_status text) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare t record; q jsonb; r record; pedido int; its jsonb := '[]'::jsonb;
+begin
+  select * into t from tickets where id = p_ticket for update;
+  if t is null then raise exception 'No encontramos ese pedido'; end if;
+  if exists (select 1 from comandas where id = p_id) then return p_id; end if;      -- reintento de la misma comanda
+  if t.voided then raise exception 'Ese ticket está anulado'; end if;
+  q := ticket_queda(p_ticket);
+  for r in select x->>'id' id, x->>'name' name, (x->>'queda')::int queda from jsonb_array_elements(q) x loop
+    select coalesce(sum((y->>'n')::int), 0) into pedido from jsonb_array_elements(p_items) y where y->>'id' = r.id;
+    if pedido < 0 then raise exception 'Cantidad no válida'; end if;
+    if pedido > r.queda then raise exception 'De «%» solo quedan % por recoger', r.name, r.queda; end if;
+    if pedido > 0 then its := its || jsonb_build_object('id', r.id, 'name', r.name, 'n', pedido); end if;
+  end loop;
+  if jsonb_array_length(its) = 0 then raise exception 'No has elegido nada, o ya está todo pedido'; end if;
+  insert into comandas (id, ticket_id, num, items, source, status, ready_at, done_at)
+  values (p_id, p_ticket, t.num, its, p_source, p_status, case when p_status = 'entregada' then now() end, case when p_status = 'entregada' then now() end);
+  return p_id;
+end $$;
+-- Lo que ve el cliente con su QR (sin usuario y sin datos personales)
+create or replace function public.ticket_ver(p_token text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('num', t.num, 'total', t.total_cents, 'voided', t.voided, 'at', t.created_at, 'title', (select title from jornada where id = 1),
+    'items', ticket_queda(t.id),
+    'comandas', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'items', c.items, 'status', c.status, 'at', c.created_at) order by c.created_at), '[]'::jsonb)
+                 from comandas c where c.ticket_id = t.id and c.status <> 'devuelta'))
+  from tickets t where t.token = p_token;
+$$;
+-- El cliente pide al escanear el QR de la barra
+create or replace function public.pedir(p_token text, p_bar text, p_items jsonb, p_id uuid) returns uuid
+language plpgsql security definer set search_path = public as $$
+declare tid uuid;
+begin
+  if p_bar is distinct from (select bar_code from jornada where id = 1) then raise exception 'Ese no es el QR de la barra'; end if;
+  select id into tid from tickets where token = p_token; if tid is null then raise exception 'No encontramos ese pedido'; end if;
+  return crear_comanda(tid, p_items, p_id, 'cliente', 'nueva');
+end $$;
+-- La barra o la caja piden por el cliente (sin móvil o sin cobertura)
+create or replace function public.pedir_equipo(p_ticket uuid, p_items jsonb, p_id uuid, p_ya boolean) returns uuid
+language plpgsql security definer set search_path = public as $$
+begin
+  if not (in_area('barra') or in_area('caja')) then raise exception 'Solo la barra o la caja'; end if;
+  return crear_comanda(p_ticket, p_items, p_id, case when in_area('barra') then 'barra' else 'caja' end, case when p_ya then 'entregada' else 'nueva' end);
+end $$;
+create or replace function public.comanda_estado(p_id uuid, p_status text) returns void
+language plpgsql security definer set search_path = public as $$
+declare s text;
+begin
+  if not (in_area('barra') or in_area('caja')) then raise exception 'Solo la barra o la caja'; end if;
+  select status into s from comandas where id = p_id for update; if s is null or s = p_status then return; end if;
+  if s = 'devuelta' then raise exception 'Esa comanda ya se devolvió al ticket'; end if;
+  if s = 'entregada' and p_status = 'devuelta' then raise exception 'Ya está entregada'; end if;
+  update comandas set status = p_status, ready_at = case when p_status = 'nueva' then null else coalesce(ready_at, now()) end,
+    done_at = case when p_status = 'entregada' then now() end where id = p_id;
+end $$;
+-- Al anular un ticket, lo que estuviera por preparar se quita de la barra
+create or replace function public.ticket_anulado() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.voided and not old.voided then update comandas set status = 'devuelta' where ticket_id = new.id and status in ('nueva','lista'); end if;
+  return new;
+end $$;
+drop trigger if exists al_anular on public.tickets;
+create trigger al_anular after update on public.tickets for each row execute function public.ticket_anulado();
+-- Los números vuelven a empezar en el 1 (solo si no queda ningún ticket)
+create or replace function public.reiniciar_numeros() returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not is_admin() then raise exception 'Solo administradores'; end if;
+  if exists (select 1 from tickets) then raise exception 'Todavía hay tickets'; end if;
+  alter table public.tickets alter column num restart with 1;
+end $$;
+
 create or replace function public.claim_push(p_endpoint text, p_p256dh text, p_auth text) returns void
 language plpgsql security definer set search_path = public as $$
 begin
@@ -385,7 +489,7 @@ create trigger on_auth_user_created after insert on auth.users for each row exec
 -- ---------- PERMISOS (Row Level Security) ----------
 do $$ declare t text; r record; begin
   foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','checkin_codes','torneos','teams','team_admin','matches',
-    'products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets'] loop
+    'products','tickets','comandas','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets'] loop
     execute format('alter table public.%I enable row level security', t);
     for r in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on public.%I', r.policyname, t);
@@ -393,7 +497,7 @@ do $$ declare t text; r record; begin
   end loop;
   -- Los administradores lo gestionan todo
   foreach t in array array['members','jornada','settings','areas','assignments','attendance','checkin_codes','torneos','teams','team_admin','matches',
-    'products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','backups'] loop
+    'products','tickets','comandas','gastos','cartera','ingresos','vendors','signups','announcements','backups'] loop
     execute format('create policy adm on public.%I for all using (public.is_admin()) with check (public.is_admin())', t);
   end loop;
   -- Lo que ven todos los usuarios aceptados
@@ -420,7 +524,8 @@ create policy resp on public.team_admin for all using (public.manages(public.tea
 create policy resp on public.products for all using (public.manages('barra') or public.manages('caja')) with check (public.manages('barra') or public.manages('caja'));
 create policy resp on public.vendors for all using (public.manages('mercadillo')) with check (public.manages('mercadillo'));
 -- Caja: cobra cualquiera que esté asignado a la caja; anulan los responsables
-create policy caja_ve on public.tickets for select using (public.in_area('caja') or public.manages('barra'));
+create policy caja_ve on public.tickets for select using (public.in_area('caja') or public.in_area('barra'));
+create policy ve on public.comandas for select using (public.in_area('caja') or public.in_area('barra'));
 create policy caja_i on public.tickets for insert with check (public.in_area('caja') and created_by = auth.uid());
 create policy caja_u on public.tickets for update using (public.manages('caja')) with check (public.manages('caja'));
 -- Ingresos de cada actividad (bingo, tómbola…): los apunta su responsable
@@ -431,7 +536,7 @@ create policy resp on public.signups for select using (
 
 -- ---------- TIEMPO REAL ----------
 do $$ declare t text; begin
-  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'] loop
+  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','comandas'] loop
     begin execute format('alter publication supabase_realtime add table public.%I', t); exception when others then null; end;
   end loop;
 end $$;
@@ -444,6 +549,8 @@ revoke all on public.app_secrets, public.cron_state from anon, authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated, service_role;
+revoke execute on function public.crear_comanda(uuid, jsonb, uuid, text, text) from authenticated;
+grant execute on function public.ticket_ver(text), public.pedir(text, text, jsonb, uuid) to anon;
 grant execute on function public.jornada_publica(), public.apuntarse(jsonb), public.username_available(text) to anon;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;

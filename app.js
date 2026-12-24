@@ -54,7 +54,7 @@ const A = {
   async logout(){
     if(outbox.length&&!confirm('Hay cambios sin subir. Si sales ahora se perderán en este móvil. ¿Salir?')) return;
     try{ const s=await curSub(); if(s) await sb.from('push_subscriptions').delete().eq('endpoint',s.endpoint); }catch(e){} try{ await sb.auth.signOut(); }catch(e){}
-    if(channel){ sb.removeChannel(channel); channel=null; } ls(CCH(),'null'); ls(OBX(),'[]'); outbox=[]; offline=false; netBanner(); me=authUser=null; tab='panel'; sub=null; authMode='login'; renderAuth();
+    if(channel){ sb.removeChannel(channel); channel=null; } if(comCh){ sb.removeChannel(comCh); comCh=null; } comVistas=null; D.comandas=[]; ls(CCH(),'null'); ls(OBX(),'[]'); outbox=[]; offline=false; netBanner(); me=authUser=null; tab='panel'; sub=null; authMode='login'; renderAuth();
   },
   async myPass(){ const p=val('myPass')||''; if(p.length<6) return toast('Mínimo 6 caracteres'); try{ await q(sb.auth.updateUser({password:p})); $('myPass').value=''; toast('Contraseña cambiada'); }catch(e){} },
   async myMail(){ const m=(val('myMail')||'').trim().toLowerCase(); if(!mailOk(m)) return toast('Escribe un correo válido'); try{ await q(sb.rpc('set_my_email',{p_email:m})); me.email=m; toast('Correo guardado'); }catch(e){} },
@@ -144,10 +144,13 @@ const A = {
   posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
   cobrar(e){
     const tot=cartTotal(), g=toCents(given), ef=e.dataset.v==='efectivo'; if(!tot) return; if(ef&&g&&g<tot) return toast('Falta dinero: '+eur(tot-g));
-    const t={id:newId(),items:Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return {id,name:p.name,n,c:p.price_cents}; }),total_cents:tot,pay:e.dataset.v,voided:false,created_by:authUser.id,created_at:new Date().toISOString()};
-    D.tickets.push(t); cart={}; given=''; render(); toast(ef&&g>tot?`Cobrado. Vuelta: ${eur(g-tot)}`:'Cobrado '+eur(tot)); write({table:'tickets',kind:'insert',rows:[t]}).then(()=>reload(['tickets']));
+    const t={id:newId(),...(PED()?{token:newToken()}:{}),items:Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return {id,name:p.name,n,c:p.price_cents}; }),total_cents:tot,pay:e.dataset.v,voided:false,created_by:authUser.id,created_at:new Date().toISOString()};
+    D.tickets.push(t); cart={}; given=''; render(); if(!PED()) toast(ef&&g>tot?`Cobrado. Vuelta: ${eur(g-tot)}`:'Cobrado '+eur(tot)); const env=write({table:'tickets',kind:'insert',rows:[t]});
+    if(!PED()) return env.then(()=>reload(['tickets']));
+    ticketQr(t,ef&&g>tot?`<p style="margin:0;font-size:18px">Vuelta: <b>${eur(g-tot)}</b></p>`:''); qrTicket=t.id;
+    env.then(async()=>{ try{ await loadT('tickets'); saveCache(); }catch(x){} const n=find('tickets',t.id); if(n&&n.num&&qrTicket===t.id&&$('qrNum')) $('qrNum').textContent=n.num; else if(!$('sheet').innerHTML) render(); if(!n||!n.num){ if($('qrNum')) $('qrNum').innerHTML='<span style="font-size:20px">Sin cobertura: el número saldrá al volver</span>'; } });
   },
-  ticket(e){ const t=find('tickets',e.dataset.id); sheet(`<h2>Ticket ${t.num?'nº '+t.num:''}</h2>${t.items.map(i=>`<div class="li"><span class="g">${i.n} × ${esc(i.name)}</span><span class="r">${eur(i.n*i.c)}</span></div>`).join('')}<div class="li"><b class="g">Total${t.pay==='bizum'?' (Bizum)':''}</b><span class="r">${eur(t.total_cents)}</span></div>${manages('caja')?`<button class="btn ${t.voided?'sec':'danger'}" data-act="ticketVoid" data-id="${t.id}">${t.voided?'Recuperar el ticket':'Anular ticket'}</button>`:'<p class="hint">Para anularlo, avisa al responsable de la caja.</p>'}`); },
+  ticket(e){ const t=find('tickets',e.dataset.id); sheet(`<h2>Ticket ${t.num?'nº '+t.num:''}</h2>${t.items.map(i=>`<div class="li"><span class="g">${i.n} × ${esc(i.name)}</span><span class="r">${eur(i.n*i.c)}</span></div>`).join('')}<div class="li"><b class="g">Total${t.pay==='bizum'?' (Bizum)':''}</b><span class="r">${eur(t.total_cents)}</span></div>${PED()&&!t.voided?`${comDe(t.id).map(c=>`<div class="li"><span class="g det">${lista(c.items)}</span><span class="tag ${c.status==='entregada'?'ok':'late'}">${{nueva:'Por preparar',lista:'Listo',entregada:'Entregado'}[c.status]}</span></div>`).join('')}<button class="btn" data-act="tkQr" data-id="${t.id}">Enseñar su QR</button>${porPedir(t)?`<button class="btn sec" data-act="pick" data-id="${t.id}">Pedir yo a la barra</button>`:''}`:''}${manages('caja')?`<button class="btn ${t.voided?'sec':'danger'}" data-act="ticketVoid" data-id="${t.id}">${t.voided?'Recuperar el ticket':'Anular ticket'}</button>`:'<p class="hint">Para anularlo, avisa al responsable de la caja.</p>'}`); },
   ticketVoid(e){ const t=find('tickets',e.dataset.id); patch('tickets',t.id,{voided:!t.voided}); sheet(''); render(); },
 
   /* apuntados */
@@ -232,11 +235,11 @@ const A = {
   },
   async backup(e){ busy(e,true); toast(await backup()?'Copia guardada ✅':'⚠️ No se pudo guardar la copia'); busy(e,false); },
   resetAsk(){
-    form('Borrar datos de prueba',[{k:'lista',l:'Lista de asistencia y reparto',t:'check'},{k:'tickets',l:'Tickets cobrados',t:'check'},{k:'torneos',l:'Partidos y resultados',t:'check',h:'Los equipos se conservan.'},{k:'ingresos',l:'Bingo y otras ganancias',t:'check'}],async v=>{
+    form('Borrar datos de prueba',[{k:'lista',l:'Lista de asistencia y reparto',t:'check'},{k:'tickets',l:'Tickets y pedidos',t:'check',h:'Los números vuelven a empezar en el 1.'},{k:'torneos',l:'Partidos y resultados',t:'check',h:'Los equipos se conservan.'},{k:'ingresos',l:'Bingo y otras ganancias',t:'check'}],async v=>{
       if(!Object.values(v).some(Boolean)) return falta('Marca qué quieres borrar'); if(!confirm('No se puede deshacer. ¿Borrar lo marcado?')) return false; await backup();
       const wipe=async(t,k,vals)=>{ for(const x of vals) await write({table:t,kind:'delete',match:{[k]:x}}); };
       if(v.lista){ await wipe('attendance','status',['pending','present','absent']); D.attendance=[]; D.here=new Set(); await setJ({status:'preparacion',list_start:null,end_time:null,pot_cents:0,repartido_cents:0,sobrante_cents:0,cash:null}); }
-      if(v.tickets){ await wipe('tickets','voided',[true,false]); D.tickets=[]; }
+      if(v.tickets){ await wipe('tickets','voided',[true,false]); D.tickets=[]; D.comandas=[]; if(PED()) try{ await q(sb.rpc('reiniciar_numeros')); }catch(x){} }
       if(v.torneos){ await wipe('matches','sport',['futbol','voley']); D.matches=[]; D.teams.forEach(t=>{ t.grp=null; }); if(D.teams.length) await write({table:'teams',kind:'upsert',rows:D.teams}); }
       if(v.ingresos) for(const x of D.ingresos.slice()) await del('ingresos',x.id);
       toast('Borrado');
@@ -260,31 +263,3 @@ const A = {
   },
   testPush(){ notify({type:'test'}); }
 };
-
-/* ---------- inicio ---------- */
-document.addEventListener('click',e=>{
-  if(e.target.closest('#userBtn')) return go('perfil');
-  const n=e.target.closest('nav button'); if(n) return go(n.dataset.tab);
-  const el=e.target.closest('[data-act]'); if(!el) return; if(el.tagName==='A') e.preventDefault();
-  if(el.classList.contains('sheet-bg')&&e.target!==el) return;
-  const f=A[el.dataset.act]; if(f) f(el);
-});
-document.addEventListener('keydown',e=>{
-  if(e.key==='Escape') sheet('');
-  if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){ e.preventDefault(); A[e.target.dataset.act](e.target); }
-  if(e.key==='Enter'&&e.target.id==='aPass'&&authMode==='login') A.login(document.querySelector('[data-act=login]'));
-});
-document.addEventListener('input',e=>{ if(e.target.dataset.in==='given'){ given=e.target.value; $('posV').innerHTML=vuelta(toCents(given),cartTotal()); } if($('drawP')) drawPrev(); });
-document.addEventListener('change',e=>{ if(e.target.dataset.ch==='pubReal') $('pubR').hidden=e.target.value!=='*'; });
-document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&me&&me.status==='approved') reload(); });
-window.addEventListener('online',()=>flush()); window.addEventListener('offline',()=>{ offline=true; netBanner(); });
-setInterval(()=>{ if(outbox.length) flush(); },20000);
-const link = h => { if(!h) return; pendingLink=h; if(/^#(apuntarse|recuperar)/.test(h)) boot(); else if(!loading) deepLink(); };
-window.addEventListener('hashchange',()=>link(location.hash));
-if('serviceWorker' in navigator&&!window.DEMO){
-  navigator.serviceWorker.addEventListener('message',e=>{ if(e.data) link(e.data.deepLink); });
-  if(location.protocol==='https:') navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>r.update()).catch(()=>{});
-}
-if(window.supabase&&(window.DEMO||(CFG.SUPABASE_URL&&CFG.SUPABASE_KEY))){
-  sb=window.supabase.createClient(CFG.SUPABASE_URL,CFG.SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}}); boot();
-}else renderMsg('Falta configurar','Hay que poner la dirección y la clave de Supabase en el archivo <b>config.js</b>.');

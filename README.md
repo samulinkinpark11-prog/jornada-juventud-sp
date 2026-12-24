@@ -5,7 +5,7 @@ Parte de la app del coro: mismo registro con aprobación, QR de llegada y salida
 
 ## Archivos
 - `index.html`, `style.css`: página y diseño.
-- `base.js` (datos y acceso), `pantallas.js` (lo que ve todo el equipo y la página pública), `gestion.js` (administración), `app.js` (botones y arranque).
+- `base.js` (datos y acceso), `pantallas.js` (lo que ve todo el equipo y la página pública), `gestion.js` (administración), `app.js` (acciones de los botones), `pedidos.js` (caja y barra), `inicio.js` (arranque).
 - `torneo.js` (sorteo, horarios, clasificación y cuadro) y `dinero.js` (cuentas y reparto): solo cálculos.
 - `config.js`: dirección y clave pública de Supabase.
 - `supabase.sql`: base de datos completa. Se puede ejecutar varias veces.
@@ -22,7 +22,14 @@ Parte de la app del coro: mismo registro con aprobación, QR de llegada y salida
 7. Edge Functions → Secrets → `EMAILJS_PRIVATE_KEY` (para los correos).
 8. En la app, Mi perfil → Activar avisos. Esa primera llamada deja listas las claves y los avisos automáticos.
 
+## Pedidos con QR
+- La caja cobra y enseña el QR del ticket (`t.html#CLAVE`). `t.html` y `t.js` son la página del cliente, sin usuario.
+- El cliente elige y escanea el QR impreso de la barra (`t.html#b=CÓDIGO`), o la barra escanea el suyo si no tiene cobertura.
+- Cada recogida es una fila de `comandas`. La función `crear_comanda` bloquea el ticket y no deja pedir más de lo pagado.
+- Los números vuelven al 1 en Gestión → Datos y ajustes → Borrar datos de prueba → Tickets y pedidos.
+- La versión anterior está en la rama `copia-v1.2-antes-pedidos`.
+
 ## Al cambiar algo
-Subir el número en `VERSION` (base.js), en los `?v=` de `index.html` y en `CACHE` (sw.js).
+Subir el número en `VERSION` (base.js), en los `?v=` de `index.html` y `t.html`, y en `CACHE` (sw.js).
 
 No subir nunca al repositorio nombres, teléfonos ni claves secretas: es público.

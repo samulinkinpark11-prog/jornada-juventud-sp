@@ -1,10 +1,10 @@
 /* JORNADA DE JUVENTUD SP · base: datos, guardado sin cobertura, acceso. Viene de la app del coro. */
-const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.2', T = window.Torneo, M = window.Dinero;
+const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.3', T = window.Torneo, M = window.Dinero;
 const DEF = { tolerance:10, step:50, mode:'proporcional', donaciones_reparto:false, tramos:[{upto:10,pct:100},{upto:60,pct:90},{upto:180,pct:70},{upto:9999,pct:50}] };
 const PK = {attendance:'member_id', team_admin:'team_id', torneos:'sport', areas:'key'};
 const LISTS = ['members','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'];
 let sb=null, authUser=null, me=null, tab='panel', sub=null, loading=true, booting=false, offline=false;
-let D = Object.assign({jornada:{}, settings:{...DEF}, profiles:[], here:new Set(), pushN:{}}, Object.fromEntries(LISTS.map(t=>[t,[]])));
+let D = Object.assign({comandas:[], jornada:{}, settings:{...DEF}, profiles:[], here:new Set(), pushN:{}}, Object.fromEntries(LISTS.map(t=>[t,[]])));
 let pendingLink = location.hash || '';
 
 /* ---------- utilidades ---------- */
@@ -106,6 +106,7 @@ function saveCache(){ if(me&&me.status==='approved') ls(CCH(),JSON.stringify({me
 function readCache(){ try{ const c=JSON.parse(ls(CCH())||'null'); if(c) c.D.here=new Set(c.D.here||[]); return c; }catch(e){ return null; } }
 function netBanner(){ const n=outbox.length; $('net').hidden=!(n||offline); $('net').textContent = n?`📴 Sin cobertura · ${plural(n,'cambio')} por subir`:'📴 Sin cobertura · viendo lo guardado en el móvil'; }
 function runOp(o){
+  if(o.kind==='rpc') return sb.rpc(o.fn,o.args);
   const t=sb.from(o.table);
   if(o.kind==='upsert') return t.upsert(o.rows);
   if(o.kind==='insert') return t.insert(o.rows);
@@ -119,7 +120,7 @@ async function write(op){
   try{ const {error}=await runOp(op); if(error) throw error; if(offline){ offline=false; netBanner(); } saveCache(); return true; }
   catch(e){
     if(isNetErr(e)){ outbox.push(op); offline=true; saveOutbox(); saveCache(); toast('📴 Guardado en el móvil: se subirá al volver la cobertura'); return true; }
-    console.error(e); toast('⚠️ '+traducir(e.message)); reload([op.table]); return false;
+    console.error(e); toast('⚠️ '+traducir(e.message)); if(op.table==='comandas') loadCom().then(render); else reload([op.table]); return false;
   }
 }
 async function flush(){
@@ -151,7 +152,7 @@ async function loadT(t){
 async function loadAll(){
   await Promise.all(['jornada','settings','profiles',...LISTS].map(loadT));
   if(isAdmin()){ try{ const r=await q(sb.rpc('push_counts'),true)||[]; D.pushN={}; r.forEach(x=>{ D.pushN[x.user_id]=Number(x.n); }); }catch(e){} }
-  offline=false; netBanner(); saveCache();
+  await loadCom(); offline=false; netBanner(); saveCache();
 }
 let dirty=new Set(), rT=null, later=false;
 const editing = () => { const a=document.activeElement; return !!(a&&a.matches('main input,main select,main textarea')); };
@@ -163,7 +164,7 @@ function reload(ts){
     const l=[...dirty]; dirty=new Set();
     try{
       if(l.includes('profiles')){ const a=isAdmin(), st=me.status; await refreshMe(); if(!me||me.status!==st||isAdmin()!==a) return boot(); }
-      await Promise.all(l.map(loadT)); saveCache(); if(editing()) later=true; else render();
+      await Promise.all(l.map(loadT)); if(l.includes('jornada')||l.includes('assignments')) await loadCom(); saveCache(); if(editing()) later=true; else render();
     }catch(e){}
   },700);
 }

@@ -1,11 +1,11 @@
 /* Lo que ve todo el equipo: Mi panel, Mapa, Torneos, Avisos, Perfil. Y la página pública «Apúntate». */
 
 /* ---------- navegación ---------- */
-const canGestion = () => isAdmin() || mine().some(a=>a.is_manager) || inArea('caja') || inArea('capilla');
+const canGestion = () => isAdmin() || mine().some(a=>a.is_manager) || inArea('caja') || inArea('capilla') || (PED() && inArea('barra'));
 function render(){
   if(!me||me.status!=='approved'||pendingLink.startsWith('#apuntarse')) return;
   chrome(true);
-  const pend=isAdmin()?D.profiles.filter(p=>p.status==='pending').length+D.signups.filter(s=>s.status==='pending').length:0;
+  const pend=(PED()&&mine().some(a=>a.area==='barra')?D.comandas.filter(c=>c.status==='nueva').length:0)+(isAdmin()?D.profiles.filter(p=>p.status==='pending').length+D.signups.filter(s=>s.status==='pending').length:0);
   if(tab==='avisos') markRead(); const un=unread();
   document.querySelector('nav').innerHTML=[['panel','Mi panel'],['mapa','Mapa'],['torneos','Torneos'],...(canGestion()?[['gestion','Gestión',pend]]:[]),['avisos','Avisos',un]]
     .map(([k,l,n])=>`<button data-tab="${k}" class="${tab===k?'on':''}" ${tab===k?'aria-current="page"':''}><span>${I[k]}${n?`<i class="badge">${n}</i>`:''}</span>${l}</button>`).join('');

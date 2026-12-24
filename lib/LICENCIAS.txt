@@ -1,0 +1,2 @@
+qrcode.js: qrcode-generator 1.4.4, (c) Kazuhiko Arase, licencia MIT. https://github.com/kazuhikoarase/qrcode-generator
+jsQR.js: jsQR 1.4.0, (c) Cosmo Wolfe, licencia Apache-2.0. https://github.com/cozmo/jsQR
