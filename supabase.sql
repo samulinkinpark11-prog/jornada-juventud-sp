@@ -182,6 +182,16 @@ create table if not exists public.comandas (
   ready_at timestamptz,
   done_at timestamptz
 );
+alter table public.comandas drop constraint if exists comandas_status_check;
+alter table public.comandas add constraint comandas_status_check check (status in ('nueva','preparando','lista','entregada','devuelta'));
+alter table public.comandas add column if not exists prep_at timestamptz;
+alter table public.jornada add column if not exists pantallas boolean not null default true;   -- la app sabe así que ya están las pantallas
+-- Lo que enseña la pantalla del cliente de cada caja
+create table if not exists public.caja_pantalla (
+  caja int primary key check (caja between 1 and 9),
+  data jsonb,
+  at timestamptz not null default now()
+);
 create index if not exists comandas_ticket on public.comandas(ticket_id);
 create table if not exists public.gastos (
   id uuid primary key default gen_random_uuid(),
@@ -421,14 +431,15 @@ begin
   select status into s from comandas where id = p_id for update; if s is null or s = p_status then return; end if;
   if s = 'devuelta' then raise exception 'Esa comanda ya se devolvió al ticket'; end if;
   if s = 'entregada' and p_status = 'devuelta' then raise exception 'Ya está entregada'; end if;
-  update comandas set status = p_status, ready_at = case when p_status = 'nueva' then null else coalesce(ready_at, now()) end,
+  update comandas set status = p_status, prep_at = case when p_status = 'nueva' then null else coalesce(prep_at, now()) end,
+    ready_at = case when p_status in ('nueva','preparando') then null else coalesce(ready_at, now()) end,
     done_at = case when p_status = 'entregada' then now() end where id = p_id;
 end $$;
 -- Al anular un ticket, lo que estuviera por preparar se quita de la barra
 create or replace function public.ticket_anulado() returns trigger
 language plpgsql security definer set search_path = public as $$
 begin
-  if new.voided and not old.voided then update comandas set status = 'devuelta' where ticket_id = new.id and status in ('nueva','lista'); end if;
+  if new.voided and not old.voided then update comandas set status = 'devuelta' where ticket_id = new.id and status in ('nueva','preparando','lista'); end if;
   return new;
 end $$;
 drop trigger if exists al_anular on public.tickets;
@@ -489,7 +500,7 @@ create trigger on_auth_user_created after insert on auth.users for each row exec
 -- ---------- PERMISOS (Row Level Security) ----------
 do $$ declare t text; r record; begin
   foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','checkin_codes','torneos','teams','team_admin','matches',
-    'products','tickets','comandas','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets'] loop
+    'products','tickets','comandas','caja_pantalla','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets'] loop
     execute format('alter table public.%I enable row level security', t);
     for r in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on public.%I', r.policyname, t);
@@ -525,6 +536,7 @@ create policy resp on public.products for all using (public.manages('barra') or 
 create policy resp on public.vendors for all using (public.manages('mercadillo')) with check (public.manages('mercadillo'));
 -- Caja: cobra cualquiera que esté asignado a la caja; anulan los responsables
 create policy caja_ve on public.tickets for select using (public.in_area('caja') or public.in_area('barra'));
+create policy caja on public.caja_pantalla for all using (public.in_area('caja')) with check (public.in_area('caja'));
 create policy ve on public.comandas for select using (public.in_area('caja') or public.in_area('barra'));
 create policy caja_i on public.tickets for insert with check (public.in_area('caja') and created_by = auth.uid());
 create policy caja_u on public.tickets for update using (public.manages('caja')) with check (public.manages('caja'));
@@ -536,7 +548,7 @@ create policy resp on public.signups for select using (
 
 -- ---------- TIEMPO REAL ----------
 do $$ declare t text; begin
-  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','comandas'] loop
+  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','comandas','caja_pantalla'] loop
     begin execute format('alter publication supabase_realtime add table public.%I', t); exception when others then null; end;
   end loop;
 end $$;

@@ -1,11 +1,13 @@
 /* JORNADA DE JUVENTUD SP · base: datos, guardado sin cobertura, acceso. Viene de la app del coro. */
-const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.3', T = window.Torneo, M = window.Dinero;
+const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.4', T = window.Torneo, M = window.Dinero;
 const DEF = { tolerance:10, step:50, mode:'proporcional', donaciones_reparto:false, tramos:[{upto:10,pct:100},{upto:60,pct:90},{upto:180,pct:70},{upto:9999,pct:50}] };
 const PK = {attendance:'member_id', team_admin:'team_id', torneos:'sport', areas:'key'};
 const LISTS = ['members','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'];
 let sb=null, authUser=null, me=null, tab='panel', sub=null, loading=true, booting=false, offline=false;
 let D = Object.assign({comandas:[], jornada:{}, settings:{...DEF}, profiles:[], here:new Set(), pushN:{}}, Object.fromEntries(LISTS.map(t=>[t,[]])));
-let pendingLink = location.hash || '';
+// Ventana para el público: #pantalla=barra o #pantalla=caja-1
+const PANT = (location.hash.match(/^#pantalla=(barra|caja)(?:-(\d))?$/)||[]).slice(1), esPant = PANT.length>0;
+let pendingLink = esPant ? '' : location.hash || '';
 
 /* ---------- utilidades ---------- */
 const $ = id => document.getElementById(id), val = id => ($(id)||{}).value;
@@ -43,10 +45,12 @@ const I = {
   gestion:svg('<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>'),
   avisos:svg('<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0"/>'),
   qr:svg('<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3zM20 14v.01M14 20h.01M17 20h4v-3"/>'),
+  pant:svg('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
   share:svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/>')
 };
 function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),2800); }
 function sheet(html){
+  if(!html) pantCaja(null);
   stopScan(); stopQr();
   $('sheet').innerHTML = html ? `<div class="sheet-bg" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true"><button class="sheet-x" data-act="closeSheet" aria-label="Cerrar">✕</button>${html}</div></div>` : '';
 }

@@ -4,6 +4,7 @@
 const canGestion = () => isAdmin() || mine().some(a=>a.is_manager) || inArea('caja') || inArea('capilla') || (PED() && inArea('barra'));
 function render(){
   if(!me||me.status!=='approved'||pendingLink.startsWith('#apuntarse')) return;
+  if(esPant) return renderPant();
   chrome(true);
   const pend=(PED()&&mine().some(a=>a.area==='barra')?D.comandas.filter(c=>c.status==='nueva').length:0)+(isAdmin()?D.profiles.filter(p=>p.status==='pending').length+D.signups.filter(s=>s.status==='pending').length:0);
   if(tab==='avisos') markRead(); const un=unread();
@@ -14,7 +15,7 @@ function render(){
   $('sub').textContent = J().status==='en_curso'?`En marcha desde las ${J().list_start}`:`Hola, ${(me.full_name||'').split(' ')[0]}`;
   if(loading){ $('app').innerHTML='<div class="empty">Cargando…</div>'; return; }
   const views={panel:vPanel,mapa:vMapa,torneos:vTorneos,avisos:vAvisos,perfil:vPerfil,gestion:()=>{ const x=GEST.find(g=>g.k===sub); return x&&x.ok()?x.v():vGestion(); }};
-  $('app').innerHTML=(views[tab]||vPanel)();
+  $('app').classList.toggle('ancho',tab==='gestion'&&sub==='barra'); $('app').innerHTML=(views[tab]||vPanel)();
 }
 const go = (t,s) => { tab=t; sub=s||null; sheet(''); render(); $('app').scrollTop=0; };
 function deepLink(){

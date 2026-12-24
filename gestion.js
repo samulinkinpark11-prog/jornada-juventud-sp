@@ -3,7 +3,7 @@ const SIN_INGRESOS = ['futbol','voley','barra','caja','capilla','mercadillo','or
 const GEST=[
   {k:'lista',i:'✅',t:'Pasar lista',d:()=>({preparacion:'Para el día de la Jornada',en_curso:plural(D.here.size,'presente')}[J().status]||'Terminada'),ok:isAdmin,v:vLista},
   {k:'caja',i:'🎟️',t:'Caja de tickets',d:()=>eur(M.cuentas(D).ventas),ok:()=>inArea('caja'),v:vCaja},
-  {k:'barra',i:'🔔',t:'Pedidos de la barra',d:()=>plural(D.comandas.filter(c=>c.status==='lista').length,'listo para cantar','listos para cantar'),n:()=>D.comandas.filter(c=>c.status==='nueva').length,ok:()=>PED()&&(inArea('barra')||inArea('caja')),v:()=>vBarra()},
+  {k:'barra',i:'🔔',t:'Pedidos de la barra',d:()=>D.comandas.filter(c=>c.status==='preparando'||c.status==='lista').length+' en preparación',n:()=>D.comandas.filter(c=>c.status==='nueva').length,ok:()=>PED()&&(inArea('barra')||inArea('caja')),v:()=>vBarra()},
   {k:'apuntados',i:'📝',t:'Apuntados',d:()=>plural(gente(D.signups.filter(s=>s.status==='ok')),'persona'),n:()=>D.signups.filter(s=>s.status==='pending').length,ok:isAdmin,v:vApuntados},
   {k:'equipo',i:'👥',t:'Equipo y usuarios',d:()=>plural(activos().length,'persona'),n:()=>D.profiles.filter(p=>p.status==='pending').length,ok:isAdmin,v:vEquipo},
   {k:'tareas',i:'📋',t:'Actividades y tareas',d:()=>plural(D.assignments.length,'tarea repartida','tareas repartidas'),ok:()=>isAdmin()||mine().some(a=>a.is_manager),v:vTareas},
@@ -97,7 +97,7 @@ const vuelta = (g,t) => !g?'–':g<t?`<span class="neg" style="font-size:17px">F
 function vCaja(){
   Object.keys(cart).forEach(id=>{ if(!find('products',id)) delete cart[id]; });
   const ps=D.products.filter(p=>p.active&&p.price_cents&&p.cat===posCat).sort((a,b)=>a.sort-b.sort), tot=cartTotal(), ts=[...D.tickets].sort(desc('created_at'));
-  return head('Caja de tickets')+`<div class="seg">${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([k,l])=>`<button data-act="posCat" data-v="${k}" class="${posCat===k?'on':''}">${l}</button>`).join('')}</div>
+  return head('Caja de tickets',PRE()?`<button class="btn sm sec" data-act="pantAsk">${I.pant} Pantalla</button>`:'')+`<div class="seg">${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([k,l])=>`<button data-act="posCat" data-v="${k}" class="${posCat===k?'on':''}">${l}</button>`).join('')}</div>
     <div class="pos">${ps.map(p=>`<button data-act="posAdd" data-id="${p.id}" class="${cart[p.id]?'on':''}">${esc(p.name)}<small>${eur(p.price_cents)}</small>${cart[p.id]?`<i>${cart[p.id]}</i>`:''}</button>`).join('')||'<p class="muted" style="grid-column:1/-1">Aquí no hay nada con precio. Ponlo en «Menú y precios».</p>'}</div>
     ${tot?`<div class="card" style="margin:12px 0 0"><h2>Ticket</h2>${Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return `<div class="li"><span class="g">${esc(p.name)}</span><button class="ic" data-act="posSub" data-id="${id}" aria-label="Quitar uno">−</button><b style="min-width:22px;text-align:center">${n}</b><button class="ic" data-act="posAdd" data-id="${id}" aria-label="Añadir uno">＋</button><span class="r" style="min-width:62px">${eur(n*p.price_cents)}</span></div>`; }).join('')}
       <div class="row" style="margin-top:10px"><div><label for="posG" style="margin-top:0">Me dan (€)</label><input id="posG" data-in="given" inputmode="decimal" value="${esc(given)}" placeholder="0,00"></div><div><label style="margin-top:0">Vuelta</label><div id="posV" style="font:800 27px var(--tit)">${vuelta(toCents(given),tot)}</div></div></div></div>

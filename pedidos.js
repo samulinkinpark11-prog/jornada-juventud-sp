@@ -1,5 +1,6 @@
 /* Pedidos: el QR que da la caja, la pantalla de la barra y el QR impreso de la barra. */
 const PED = () => !!J().bar_code;                      // false hasta que se ejecute el supabase.sql con los pedidos
+const PRE = () => J().pantallas!==undefined;            // con el supabase.sql de las pantallas
 const tkUrl = t => location.origin+location.pathname.replace(/[^/]*$/,'')+'t.html#'+t.token;
 const barUrl = () => location.origin+location.pathname.replace(/[^/]*$/,'')+'t.html#b='+J().bar_code;
 const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join('');
@@ -26,19 +27,19 @@ function subCom(){
   comCh.subscribe();
 }
 const enBarra = () => tab==='gestion'&&sub==='barra';
-async function refCom(){ if(outbox.length||!me) return; await loadCom(); if(!loading&&tab==='gestion'&&!$('sheet').innerHTML){ if(editing()) later=true; else render(); } }
+async function refCom(){ if(outbox.length||!me) return; await loadCom(); if(esPant){ if(!loading) renderPant(); } else if(!loading&&tab==='gestion'&&!$('sheet').innerHTML){ if(editing()) later=true; else render(); } }
 let actx=null;
 function pitar(){ try{ actx=actx||new (window.AudioContext||window.webkitAudioContext)(); [0,.18].forEach(t=>{ const o=actx.createOscillator(), g=actx.createGain(); o.frequency.value=880; g.gain.value=.25; o.connect(g); g.connect(actx.destination); o.start(actx.currentTime+t); o.stop(actx.currentTime+t+.12); }); }catch(e){} if(navigator.vibrate) navigator.vibrate(200); }
 let lock=null;
-async function despierta(){ if(!enBarra()||lock||!navigator.wakeLock) return; try{ lock=await navigator.wakeLock.request('screen'); lock.addEventListener('release',()=>{ lock=null; }); }catch(e){} }
+async function despierta(){ if(!(enBarra()||esPant)||lock||!navigator.wakeLock) return; try{ lock=await navigator.wakeLock.request('screen'); lock.addEventListener('release',()=>{ lock=null; }); }catch(e){} }
 
 function crearComanda(t,items,ya){
-  const id=newId(), at=new Date().toISOString(); D.comandas.push({id,ticket_id:t.id,num:t.num,items,status:ya?'entregada':'nueva',source:'barra',created_at:at,ready_at:null,done_at:ya?at:null}); if(comVistas) comVistas.add(id);
+  const id=newId(), at=new Date().toISOString(); D.comandas.push({id,ticket_id:t.id,num:t.num,items,status:ya?'entregada':'nueva',source:'barra',created_at:at,ready_at:null,done_at:ya?at:null}); if(comVistas) comVistas.add(id); emite({com:D.comandas});
   return write({kind:'rpc',table:'comandas',fn:'pedir_equipo',args:{p_ticket:t.id,p_items:items.map(i=>({id:i.id,n:i.n})),p_id:id,p_ya:!!ya}});
 }
 function estadoComanda(id,st){
-  const c=find('comandas',id); if(!c) return; c.status=st; if(st==='lista') c.ready_at=new Date().toISOString(); if(st==='nueva') c.ready_at=null; c.done_at=st==='entregada'?new Date().toISOString():null;
-  render(); return write({kind:'rpc',table:'comandas',fn:'comanda_estado',args:{p_id:id,p_status:st}});
+  const c=find('comandas',id); if(!c) return; c.status=st; const ya=new Date().toISOString(); if(st==='preparando') c.prep_at=c.prep_at||ya; c.ready_at=st==='lista'?ya:null; c.done_at=st==='entregada'?new Date().toISOString():null;
+  emite({com:D.comandas}); render(); return write({kind:'rpc',table:'comandas',fn:'comanda_estado',args:{p_id:id,p_status:st}});
 }
 
 /* ---------- caja: el QR del cliente ---------- */
@@ -48,7 +49,7 @@ async function ticketQr(t,extra=''){
   sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped" id="qrNum">${t.num||'…'}</div>${extra}</div><div class="qr" id="qrTk"></div>
     <p style="text-align:center;margin:6px 0"><b>Que lo escanee con la cámara de su móvil.</b></p><p class="hint" style="text-align:center">Si no tiene cobertura, que le haga una foto: también vale en la barra.</p>
     ${porPedir(t)?`<button class="btn sec" data-act="pick" data-id="${t.id}">No tiene móvil: pedir yo a la barra</button>`:'<p class="hint" style="text-align:center">Ya lo ha pedido todo.</p>'}<button class="btn" data-act="closeSheet">Siguiente cliente</button>`);
-  const r=qrcode(0,'M'); r.addData(tkUrl(t)); r.make(); $('qrTk').innerHTML=r.createSvgTag({cellSize:6,margin:0,scalable:true}); qrTicket=t.id;
+  const r=qrcode(0,'M'); r.addData(tkUrl(t)); r.make(); $('qrTk').innerHTML=r.createSvgTag({cellSize:6,margin:0,scalable:true}); qrTicket=t.id; pantCaja({token:t.token,num:t.num||null,total:t.total_cents});
 }
 
 /* ---------- barra ---------- */
@@ -56,7 +57,7 @@ let pick=null;
 function pickSheet(t){
   if(t.voided) return sheet(`<div style="text-align:center"><div class="nped">${t.num||''}</div><h2 class="neg">Ticket anulado</h2><p>No se le puede servir nada.</p></div>`);
   const q=queda(t), cs=comDe(t.id), act=cs.filter(c=>c.status!=='entregada');
-  if(!porPedir(t)) return sheet(`<div style="text-align:center"><div class="nped">${t.num||''}</div><h2 class="${act.length?'':'neg'}">${act.length?'Ya está todo pedido':'Ya entregado'}</h2></div>${cs.map(c=>`<div class="li"><span class="g">${lista(c.items)}<br><span class="det">${{nueva:'Por preparar',lista:'Listo para recoger',entregada:'Entregado a las '+hora(c.done_at||c.created_at)}[c.status]}</span></span>${c.status!=='entregada'?`<button class="ic ll" data-act="com" data-id="${c.id}" data-v="entregada">Entregado</button>`:''}</div>`).join('')}`);
+  if(!porPedir(t)) return sheet(`<div style="text-align:center"><div class="nped">${t.num||''}</div><h2 class="${act.length?'':'neg'}">${act.length?'Ya está todo pedido':'Ya entregado'}</h2></div>${cs.map(c=>`<div class="li"><span class="g">${lista(c.items)}<br><span class="det">${{nueva:'Recibido, sin empezar',preparando:'En preparación',lista:'Avisado para recoger',entregada:'Entregado a las '+hora(c.done_at||c.created_at)}[c.status]}</span></span>${c.status!=='entregada'?`<button class="ic ll" data-act="com" data-id="${c.id}" data-v="entregada">Listo</button>`:''}</div>`).join('')}`);
   if(!pick||pick.id!==t.id) pick={id:t.id,n:Object.fromEntries(q.map(i=>[i.id,Math.max(0,i.queda)]))};
   const tot=Object.values(pick.n).reduce((a,b)=>a+b,0), luego=porPedir(t)-tot;
   sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped">${t.num||'…'}</div></div>
@@ -85,15 +86,61 @@ async function scanTicket(){
   loop();
 }
 function vBarra(){
-  const by=(k,f)=>D.comandas.filter(c=>c.status===k).sort((a,b)=>String(a[f]||a.created_at).localeCompare(String(b[f]||b.created_at))), N=by('nueva','created_at'), L=by('lista','ready_at'), E=by('entregada','done_at').reverse();
-  const tot={}; N.forEach(c=>c.items.forEach(i=>{ tot[i.name]=(tot[i.name]||0)+i.n; })); despierta();
+  const by=(f,k)=>D.comandas.filter(f).sort((a,b)=>String(a[k]||a.created_at).localeCompare(String(b[k]||b.created_at))), N=by(c=>c.status==='nueva','created_at'), P=by(c=>c.status==='preparando'||c.status==='lista','prep_at'), E=by(c=>c.status==='entregada','done_at').reverse();
+  const tot={}; [...N,...P].forEach(c=>c.items.forEach(i=>{ tot[i.name]=(tot[i.name]||0)+i.n; })); despierta();
+  const hace=s=>{ const m=minDe(s); return m<1?'ahora mismo':'hace '+m+' min'; };
   const cab=c=>`<div class="cnum">${c.num??'…'}${vez(c)>1?`<small>${vez(c)}.ª vez</small>`:''}</div>`, its=c=>`<div class="cits">${c.items.map(i=>`<div><b>${i.n}</b> ${esc(i.name)}</div>`).join('')}</div>`;
-  return head('Pedidos de la barra')+`<div class="row" style="margin-bottom:12px"><button class="btn sol" style="margin:0" data-act="barScan">${I.qr} Escanear</button><input id="barN" data-in="barN" enterkeyhint="go" autocomplete="off" placeholder="Nº de pedido" aria-label="Número de pedido" style="flex:0 1 42%"></div>
-    ${L.length?`<div class="card cantar"><h2>Para cantar (${L.length})</h2>${L.map(c=>`<div class="com gr">${cab(c)}<div class="g">${its(c)}<span class="det">Listo ${minDe(c.ready_at||c.created_at)<1?'ahora mismo':'hace '+minDe(c.ready_at||c.created_at)+' min'}</span></div><button class="btn sm" data-act="com" data-id="${c.id}" data-v="entregada">Entregado</button></div>`).join('')}</div>`:''}
-    <div class="card"><h2>Por preparar (${N.length})</h2>${N.length>1?`<p class="tott">En total: ${Object.entries(tot).sort((a,b)=>b[1]-a[1]).map(([n,x])=>`<b>${x}</b> ${esc(n)}`).join(' · ')}</p>`:''}${N.map(c=>{ const m=minDe(c.created_at); return `<div class="com">${cab(c)}<div class="g">${its(c)}<span class="det ${m>=15?'neg':''}">${m<1?'Acaba de entrar':'Hace '+m+' min'}</span></div><div class="cbt"><button class="btn sm sol" data-act="com" data-id="${c.id}" data-v="lista">Listo</button><button class="ic" data-act="comOp" data-id="${c.id}" aria-label="Más opciones del pedido ${c.num}">⋯</button></div></div>`; }).join('')||'<div class="empty">No hay nada pendiente.</div>'}</div>
-    ${E.length?`<details class="card"><summary><b>Entregados (${E.length})</b></summary>${E.slice(0,30).map(c=>`<div class="li"><b style="min-width:44px;font-size:19px">${c.num??'…'}</b><span class="g">${lista(c.items)}<br><span class="det">${hora(c.done_at||c.created_at)}</span></span><button class="ic" data-act="com" data-id="${c.id}" data-v="lista">Deshacer</button></div>`).join('')}</details>`:''}
+  const mas=c=>`<button class="ic" data-act="comOp" data-id="${c.id}" aria-label="Más opciones del pedido ${c.num}">⋯</button>`;
+  const nueva=c=>`<div class="com">${cab(c)}<div class="g">${its(c)}<span class="det ${minDe(c.created_at)>=10?'neg':''}">Recibido ${hace(c.created_at)}</span></div><div class="cbt"><button class="btn sm sol" data-act="com" data-id="${c.id}" data-v="${PRE()?'preparando':'entregada'}">${PRE()?'Preparar':'Listo'}</button>${mas(c)}</div></div>`;
+  const prep=c=>`<div class="com gr">${cab(c)}<div class="g">${its(c)}<span class="det">${c.status==='lista'?'<b>Avisado</b> '+hace(c.ready_at||c.created_at):'En preparación, '+hace(c.prep_at||c.created_at)}</span></div><div class="cbt"><button class="btn sm" data-act="com" data-id="${c.id}" data-v="entregada">Listo</button><button class="ic" data-act="com" data-id="${c.id}" data-v="lista" aria-label="Avisar en la pantalla de que recojan el ${c.num}">Avisar</button>${mas(c)}</div></div>`;
+  return head('Pedidos de la barra',PRE()?`<button class="btn sm sec" data-act="pantBar">${I.pant} Pantalla</button>`:'')+`<div class="row" style="margin-bottom:12px"><button class="btn sol" style="margin:0" data-act="barScan">${I.qr} Escanear</button><input id="barN" data-in="barN" enterkeyhint="go" autocomplete="off" placeholder="Nº de pedido" aria-label="Número de pedido" style="flex:0 1 42%"></div>
+    ${N.length+P.length>1?`<p class="tott">Por hacer en total: ${Object.entries(tot).sort((a,b)=>b[1]-a[1]).map(([n,x])=>`<b>${x}</b> ${esc(n)}`).join(' · ')}</p>`:''}
+    <div class="dos"><div class="card"><h2>Recibidos (${N.length})</h2>${N.map(nueva).join('')||'<div class="empty">No hay pedidos nuevos.</div>'}</div>
+    <div class="card cantar"><h2>En preparación (${P.length})</h2>${P.map(prep).join('')||'<div class="empty" style="color:inherit">Nada en marcha.</div>'}${P.length?'<p style="margin:12px 0 0;font-size:14px">Pulsa «Listo» cuando ya se lo haya llevado. Con «Avisar» su número parpadea en la pantalla.</p>':''}</div></div>
+    ${E.length?`<details class="card"><summary><b>Entregados (${E.length})</b></summary>${E.slice(0,30).map(c=>`<div class="li"><b style="min-width:44px;font-size:19px">${c.num??'…'}</b><span class="g">${lista(c.items)}<br><span class="det">${hora(c.done_at||c.created_at)}</span></span><button class="ic" data-act="com" data-id="${c.id}" data-v="${PRE()?'preparando':'lista'}">Deshacer</button></div>`).join('')}</details>`:''}
     <button class="btn sec" data-act="barQr">QR de la barra para imprimir</button>`;
 }
+
+/* ---------- pantallas para el público ---------- */
+// En el mismo PC las ventanas se hablan directamente (va al instante y sin internet); en otro aparato, por la base de datos
+const canal = window.BroadcastChannel ? new BroadcastChannel('jornada') : null;
+const emite = m => { if(canal&&!esPant) try{ canal.postMessage(JSON.parse(JSON.stringify(m))); }catch(e){} };
+const miCaja = () => Number(ls('jor-caja'))||0;
+let pantViva=false, pantCola=Promise.resolve();
+function pantCaja(d){
+  if(esPant||(!d&&!pantViva)) return; pantViva=!!d; const caja=miCaja(); if(!caja||!PRE()||!me) return;
+  const at=new Date().toISOString(); emite({caja,d,at}); pantCola=pantCola.then(()=>sb.from('caja_pantalla').upsert({caja,data:d,at})).catch(()=>{});
+}
+const abrePant = q => { const w=window.open(location.origin==='null'?location.href.split('#')[0]+'#pantalla='+q:location.pathname+'#pantalla='+q,'pant-'+q,'popup,width=1100,height=700'); toast(w?'Lleva la ventana a la tele y pulsa «Pantalla completa»':'El navegador ha bloqueado la ventana. Permite las ventanas emergentes'); };
+let pcaja={d:null,at:''}, vistas=null, fuera=[], pantSolo=false, pantIni=false;
+async function leeCaja(){ try{ const r=await q(sb.from('caja_pantalla').select('*').eq('caja',Number(PANT[1])||1).maybeSingle(),true); if(r&&new Date(r.at)>new Date(pcaja.at||0)) pcaja={d:r.data,at:r.at}; }catch(e){} renderPant(); }
+function iniciaPant(){
+  pantIni=true; document.body.classList.add('pant'); document.title=PANT[0]==='barra'?'Pantalla de la barra':'Pantalla de la caja '+(PANT[1]||1);
+  if(canal) canal.onmessage=e=>{ const m=e.data||{}; if(PANT[0]==='barra'&&m.com){ D.comandas=m.com; renderPant(); } if(PANT[0]==='caja'&&m.caja===(Number(PANT[1])||1)&&new Date(m.at)>=new Date(pcaja.at||0)){ pcaja={d:m.d,at:m.at}; renderPant(); } };
+  if(PANT[0]==='caja'){ sb.channel('caja-pantalla').on('postgres_changes',{event:'*',schema:'public',table:'caja_pantalla'},()=>leeCaja()).subscribe(); setInterval(leeCaja,5000); leeCaja(); }
+}
+let pantHtml='';
+function renderPant(){
+  if(loading){ return; } const barra=PANT[0]==='barra';
+  if(!PRE()||!(inArea('caja')||(barra&&inArea('barra')))){ chrome(false); $('app').innerHTML=`<div class="card"><h2>Esta pantalla no se puede abrir</h2><p>${PRE()?'Entra con un usuario que esté en la barra o en la caja.':'Falta ejecutar en Supabase el archivo supabase.sql nuevo.'}</p><button class="btn sec" data-act="logout">Cambiar de usuario</button></div>`; return; }
+  if(!pantIni) iniciaPant(); despierta(); let h;
+  if(barra){
+    const st=Object.fromEntries(D.comandas.map(c=>[c.id,c.status]));
+    if(vistas) D.comandas.forEach(c=>{ if(c.status==='entregada'&&vistas[c.id]&&vistas[c.id]!=='entregada'&&!fuera.some(f=>f.id===c.id)){ fuera.push({id:c.id,num:c.num}); setTimeout(()=>{ fuera=fuera.filter(f=>f.id!==c.id); renderPant(); },10000); } if(c.status==='lista'&&vistas[c.id]!=='lista') pitar(); });
+    vistas=st; fuera=fuera.filter(f=>st[f.id]==='entregada');
+    const l=(f,k)=>D.comandas.filter(f).sort((a,b)=>String(a[k]||a.created_at).localeCompare(String(b[k]||b.created_at))), n=(a,c='')=>a.map(x=>`<b class="${c}">${x.num??'…'}</b>`).join('');
+    const N=l(c=>c.status==='nueva','created_at'), P=l(c=>c.status==='preparando','prep_at'), L=l(c=>c.status==='lista','ready_at');
+    h=`<div class="pb"><section class="p1"><h2>Recibidos</h2><div class="nn">${n(N)}</div></section><section class="p2"><h2>En preparación</h2><div class="nn">${n(L,'av')}${n(P)}</div>${L.length?'<p>Si tu número parpadea, ven a recogerlo.</p>':''}</section>${fuera.length?`<section class="p3" role="status"><h2>Entregado</h2><div class="nn">${n(fuera)}</div></section>`:''}</div>`;
+  } else {
+    const d=pcaja.d, cats=[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']];
+    if(d&&window.qrcode){ const r=qrcode(0,'M'); r.addData(tkUrl(d)); r.make(); h=`<div class="pc"><div class="q">${r.createSvgTag({cellSize:6,margin:0,scalable:true})}</div><div class="t"><p>Tu pedido es el</p><b class="n">${d.num??'…'}</b><p class="tt">Total: ${eur(d.total)}</p><h2>Escanea el QR con la cámara de tu móvil</h2><p>¿Sin cobertura? Hazle una foto.</p></div></div>`; }
+    else { if(d) loadScript('lib/qrcode.js','qrcode').then(renderPant).catch(()=>{}); h=`<div class="pm"><h1>${esc(J().title)}</h1><div class="cc">${cats.map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&p.active&&p.price_cents).sort((a,b)=>a.sort-b.sort); return l.length?`<section><h2>${t}</h2>${l.map(p=>`<div><span>${esc(p.name)}</span><b>${eur(p.price_cents)}</b></div>`).join('')}</section>`:''; }).join('')}</div></div>`; }
+  }
+  if(!pantSolo) h+='<button class="btn sol full" data-act="pantFull">Pantalla completa</button>';
+  if(offline||!navigator.onLine) h+='<div class="sinr">Sin conexión</div>';
+  if(h!==pantHtml||!$('app').firstChild){ pantHtml=h; $('app').innerHTML=h; }
+}
+
 async function barQrCanvas(){
   await loadScript('lib/qrcode.js','qrcode'); const r=qrcode(0,'M'); r.addData(barUrl()); r.make(); const n=r.getModuleCount(), W=1240, H=1754, c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'), f=(s,w)=>`${w||800} ${s}px 'Bricolage Grotesque',sans-serif`;
   x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.fillStyle='#0A3FA8'; x.fillRect(0,0,W,330); x.textAlign='center'; x.fillStyle='#fff'; x.font=f(120); x.fillText('PIDE AQUÍ',W/2,170); x.font=f(50,600); x.fillText('Con el ticket que te dieron en caja',W/2,262);
@@ -104,12 +151,17 @@ async function barQrCanvas(){
 
 Object.assign(A,{
   com(e){ sheet(''); estadoComanda(e.dataset.id,e.dataset.v); },
-  comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Ya está entregado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Devolver al ticket</button><p class="hint">Si lo devuelves, sale de la lista y el cliente podrá pedirlo más tarde.</p>`); },
+  comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Listo, ya se lo ha llevado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Devolver al ticket</button><p class="hint">Si lo devuelves, sale de la lista y el cliente podrá pedirlo más tarde.</p>`); },
   comBack(e){ if(confirm('¿Quitarlo de la lista y devolverlo a su ticket?')) A.com({dataset:{id:e.dataset.id,v:'devuelta'}}); },
   barScan(){ scanTicket(); },
   pick(e){ pick=null; pickSheet(find('tickets',e.dataset.id)); },
   pickN(e){ const t=find('tickets',pick.id), i=queda(t).find(x=>x.id===e.dataset.id); pick.n[i.id]=Math.max(0,Math.min(i.queda,pick.n[i.id]+Number(e.dataset.v))); pickSheet(t); },
   pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
+  pantFull(){ pantSolo=true; pitar(); const e=document.documentElement; if(e.requestFullscreen) e.requestFullscreen().catch(()=>{}); renderPant(); },
+  pantBar(){ sheet(`<h2>Pantalla para el público</h2><p>Enseña los números: recibidos, en preparación y entregados. No sale lo que ha pedido cada uno.</p><button class="btn" data-act="pantOpen" data-v="barra">Abrir en otra ventana</button><p class="hint">Conecta la tele al PC por HDMI, lleva allí la ventana y pulsa «Pantalla completa». En una tablet aparte, entra con un usuario de la barra y ábrela desde aquí.</p>`); },
+  pantAsk(){ const c=miCaja(); sheet(`<h2>Pantalla del cliente</h2><p>Al cobrar enseña el QR y el número en grande. Mientras tanto, el menú con los precios.</p><label>¿Qué caja es esta?</label><div class="seg">${[1,2,3].map(n=>`<button data-act="pantCajaN" data-v="${n}" class="${c===n?'on':''}">Caja ${n}</button>`).join('')}</div><button class="btn" data-act="pantOpen" data-v="caja" ${c?'':'disabled'}>Abrir en otra ventana</button>${c?'<button class="btn sec" data-act="pantCajaN" data-v="0">Dejar de usar la pantalla aquí</button>':''}<p class="hint">Conecta la tele al PC por HDMI, lleva allí la ventana y pulsa «Pantalla completa». Si la pantalla es una tablet aparte, elige en las dos el mismo número de caja y ábrela en la tablet.</p>`); },
+  pantCajaN(e){ ls('jor-caja',e.dataset.v); A.pantAsk(); },
+  pantOpen(e){ const v=e.dataset.v; sheet(''); abrePant(v==='caja'?'caja-'+miCaja():'barra'); },
   tkQr(e){ ticketQr(find('tickets',e.dataset.id)); },
   async barQr(){ let c; try{ c=await barQrCanvas(); }catch(x){ return toast('⚠️ No se ha podido crear el cartel'); } const u=c.toDataURL('image/png'); sheet(`<h2>QR de la barra</h2><p class="hint" style="margin-top:-4px">Es siempre el mismo. Imprime dos o tres copias en A4 y ponlas donde se pide.</p><img src="${u}" alt="Cartel con el QR de la barra" style="width:100%;max-width:300px;display:block;margin:0 auto;border:1px solid var(--line);border-radius:10px"><button class="btn" data-act="barQrSave">Guardar o compartir el cartel</button>`); },
   async barQrSave(){ const c=await barQrCanvas(); c.toBlob(async b=>{ const f=new File([b],'qr-de-la-barra.png',{type:'image/png'}); if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f]}); }catch(x){} return; } const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=f.name; a.click(); }); }
@@ -117,4 +169,4 @@ Object.assign(A,{
 // Escribir el número y pulsar Intro. También sirve para un lector de QR por USB, que «teclea» el código.
 document.addEventListener('keydown',e=>{ if(e.key!=='Enter'||e.target.id!=='barN') return; const v=e.target.value.trim().toUpperCase(), m=v.match(/([A-HJ-NP-Z2-9]{12})$/); e.target.value=''; e.target.blur(); if(!v) return;
   if(m) return abrirTicket(t=>t.token===m[1],'Puede ser un QR de otra cosa.'); if(/^\d+$/.test(v)) return abrirTicket(t=>Number(t.num)===Number(v),`No hay ningún pedido con el número ${esc(v)}.`); toast('Escribe solo el número'); });
-setInterval(()=>{ if(me&&enBarra()&&document.visibilityState==='visible'){ despierta(); refCom(); } },15000);
+setInterval(()=>{ if(me&&(enBarra()||PANT[0]==='barra')&&document.visibilityState==='visible'){ despierta(); refCom(); } },esPant?8000:15000);
