@@ -22,6 +22,11 @@ Parte de la app del coro: mismo registro con aprobación, QR de llegada y salida
 7. Edge Functions → Secrets → `EMAILJS_PRIVATE_KEY` (para los correos).
 8. En la app, Mi perfil → Activar avisos. Esa primera llamada deja listas las claves y los avisos automáticos.
 
+## Ubicación del equipo
+Usa la app gratuita Traccar Client, que manda la posición a la función `notify` (formulario con `id`, `lat`, `lon`…).
+`id` es una clave secreta por persona (`loc_tokens`). Solo se guarda la última posición (`positions`); fuera de la Jornada no se guarda y fuera del colegio no se guarda el sitio.
+Se enciende en Gestión → Datos y ajustes. La versión anterior a esto está en la rama `copia-v1.0-sin-ubicacion`.
+
 ## Al cambiar algo
 Subir el número en `VERSION` (base.js), en los `?v=` de `index.html` y en `CACHE` (sw.js).
 
