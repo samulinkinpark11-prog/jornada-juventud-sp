@@ -1,10 +1,10 @@
 /* JORNADA DE JUVENTUD SP · base: datos, guardado sin cobertura, acceso. Viene de la app del coro. */
-const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.1', T = window.Torneo, M = window.Dinero;
+const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.2', T = window.Torneo, M = window.Dinero;
 const DEF = { tolerance:10, step:50, mode:'proporcional', donaciones_reparto:false, tramos:[{upto:10,pct:100},{upto:60,pct:90},{upto:180,pct:70},{upto:9999,pct:50}] };
-const PK = {positions:'member_id', attendance:'member_id', team_admin:'team_id', torneos:'sport', areas:'key'};
+const PK = {attendance:'member_id', team_admin:'team_id', torneos:'sport', areas:'key'};
 const LISTS = ['members','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'];
 let sb=null, authUser=null, me=null, tab='panel', sub=null, loading=true, booting=false, offline=false;
-let D = Object.assign({positions:[], comparto:false, jornada:{}, settings:{...DEF}, profiles:[], here:new Set(), pushN:{}}, Object.fromEntries(LISTS.map(t=>[t,[]])));
+let D = Object.assign({jornada:{}, settings:{...DEF}, profiles:[], here:new Set(), pushN:{}}, Object.fromEntries(LISTS.map(t=>[t,[]])));
 let pendingLink = location.hash || '';
 
 /* ---------- utilidades ---------- */
@@ -102,7 +102,7 @@ const OBX = () => 'jor-outbox-'+(authUser?authUser.id:''), CCH = () => 'jor-cach
 let outbox=[], flushing=false;
 const ls = (k,v) => { try{ if(v===undefined) return localStorage.getItem(k); localStorage.setItem(k,v); }catch(e){ return null; } };
 function saveOutbox(){ ls(OBX(),JSON.stringify(outbox)); netBanner(); }
-function saveCache(){ if(me&&me.status==='approved') ls(CCH(),JSON.stringify({me,D:{...D,here:[...D.here],positions:[]}})); }
+function saveCache(){ if(me&&me.status==='approved') ls(CCH(),JSON.stringify({me,D:{...D,here:[...D.here]}})); }
 function readCache(){ try{ const c=JSON.parse(ls(CCH())||'null'); if(c) c.D.here=new Set(c.D.here||[]); return c; }catch(e){ return null; } }
 function netBanner(){ const n=outbox.length; $('net').hidden=!(n||offline); $('net').textContent = n?`📴 Sin cobertura · ${plural(n,'cambio')} por subir`:'📴 Sin cobertura · viendo lo guardado en el móvil'; }
 function runOp(o){
@@ -151,20 +151,8 @@ async function loadT(t){
 async function loadAll(){
   await Promise.all(['jornada','settings','profiles',...LISTS].map(loadT));
   if(isAdmin()){ try{ const r=await q(sb.rpc('push_counts'),true)||[]; D.pushN={}; r.forEach(x=>{ D.pushN[x.user_id]=Number(x.n); }); }catch(e){} }
-  await loadPos(); offline=false; netBanner(); saveCache();
+  offline=false; netBanner(); saveCache();
 }
-// Ubicaciones: van aparte, para que la app funcione igual aunque esto falle o no esté instalado
-async function loadPos(){
-  if(!J().loc_mode||J().loc_mode==='off'){ D.positions=[]; return; }
-  try{ D.positions=await q(sb.from('positions').select('*'),true)||[]; D.comparto=!!await q(sb.rpc('comparto_ubicacion'),true); subPos(); }catch(e){}
-}
-let posCh=null, posT=null;
-function subPos(){
-  if(posCh) return;
-  posCh=sb.channel('posiciones').on('postgres_changes',{event:'*',schema:'public',table:'positions'},()=>{ if(posT) return; posT=setTimeout(async()=>{ posT=null; await loadPos(); posRender(); },5000); });
-  posCh.subscribe();
-}
-const posRender = () => { if(!loading&&me&&(tab==='mapa'||tab==='panel')){ if(editing()) later=true; else render(); } };
 let dirty=new Set(), rT=null, later=false;
 const editing = () => { const a=document.activeElement; return !!(a&&a.matches('main input,main select,main textarea')); };
 function reload(ts){
@@ -175,7 +163,7 @@ function reload(ts){
     const l=[...dirty]; dirty=new Set();
     try{
       if(l.includes('profiles')){ const a=isAdmin(), st=me.status; await refreshMe(); if(!me||me.status!==st||isAdmin()!==a) return boot(); }
-      await Promise.all(l.map(loadT)); if(l.includes('jornada')) await loadPos(); saveCache(); if(editing()) later=true; else render();
+      await Promise.all(l.map(loadT)); saveCache(); if(editing()) later=true; else render();
     }catch(e){}
   },700);
 }

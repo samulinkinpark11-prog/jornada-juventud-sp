@@ -54,7 +54,7 @@ const A = {
   async logout(){
     if(outbox.length&&!confirm('Hay cambios sin subir. Si sales ahora se perderán en este móvil. ¿Salir?')) return;
     try{ const s=await curSub(); if(s) await sb.from('push_subscriptions').delete().eq('endpoint',s.endpoint); }catch(e){} try{ await sb.auth.signOut(); }catch(e){}
-    if(channel){ sb.removeChannel(channel); channel=null; } if(posCh){ sb.removeChannel(posCh); posCh=null; } locTok=null; D.comparto=false; D.positions=[]; ls(CCH(),'null'); ls(OBX(),'[]'); outbox=[]; offline=false; netBanner(); me=authUser=null; tab='panel'; sub=null; authMode='login'; renderAuth();
+    if(channel){ sb.removeChannel(channel); channel=null; } ls(CCH(),'null'); ls(OBX(),'[]'); outbox=[]; offline=false; netBanner(); me=authUser=null; tab='panel'; sub=null; authMode='login'; renderAuth();
   },
   async myPass(){ const p=val('myPass')||''; if(p.length<6) return toast('Mínimo 6 caracteres'); try{ await q(sb.auth.updateUser({password:p})); $('myPass').value=''; toast('Contraseña cambiada'); }catch(e){} },
   async myMail(){ const m=(val('myMail')||'').trim().toLowerCase(); if(!mailOk(m)) return toast('Escribe un correo válido'); try{ await q(sb.rpc('set_my_email',{p_email:m})); me.email=m; toast('Correo guardado'); }catch(e){} },
@@ -80,12 +80,6 @@ const A = {
       $('app').innerHTML=`<div class="card" style="text-align:center"><div style="font-size:54px">🎉</div><h2>¡Apuntado!</h2><p>Cuando lo validemos te llegará la confirmación a <b>${esc(mail)}</b>.</p><button class="btn sec" data-act="goPublic">Apuntar a otra persona</button></div>`+hero(); $('app').scrollTop=0;
     }catch(x){ busy(e,false); }
   },
-
-  /* ubicación */
-  ubic(){ ubicSheet(); },
-  async locOn(e){ if(!$('locOk').checked) return toast('Falta marcar la casilla'); busy(e,true); try{ locTok=await q(sb.rpc('compartir_ubicacion')); D.comparto=true; render(); ubicSheet(); }catch(x){ busy(e,false); } },
-  async locOff(){ try{ await q(sb.rpc('dejar_ubicacion')); }catch(x){ return; } locTok=null; D.comparto=false; D.positions=D.positions.filter(p=>p.member_id!==me.member_id); sheet(''); render(); toast('Ya no compartes tu ubicación. Apaga también Traccar'); },
-  posSel(e){ const p=find('positions',e.dataset.id); if(!p) return; if(!enMapa(p)){ if(p.lat==null) return toast('Está fuera del colegio'); return sheet(`<h2>${esc(mName(p.member_id))}</h2><p>${hace(minPos(p))}, con ${p.acc||'?'} m de margen.</p><a class="btn" href="https://www.google.com/maps/search/?api=1&query=${p.lat},${p.lng}" target="_blank" rel="noopener">Ver en Google Maps</a>`); } posSel=posSel===p.member_id?null:p.member_id; if(document.activeElement) document.activeElement.blur(); render(); if(posSel) $('app').scrollTo({top:0,behavior:'smooth'}); },
 
   /* torneos */
   teamEdit(e){
@@ -236,11 +230,6 @@ const A = {
     if(!navigator.geolocation) return toast('Este móvil no da la ubicación'); if(!confirm('¿Estás ahora mismo en la puerta de acceso?')) return; toast('Buscando tu posición…');
     navigator.geolocation.getCurrentPosition(p=>{ if(p.coords.accuracy>40) return toast(`Poca precisión (${Math.round(p.coords.accuracy)} m). Sal a cielo abierto y repite`); setJ({lat:+p.coords.latitude.toFixed(6),lng:+p.coords.longitude.toFixed(6)}); render(); toast('Puerta guardada'); },()=>toast('No se ha podido obtener la ubicación'),{enableHighAccuracy:true,timeout:15000});
   },
-  locEdit(){
-    const j=J(); if(j.loc_mode===undefined) return toast('Falta ejecutar en Supabase el archivo supabase.sql nuevo');
-    form('Ubicación del equipo',[{k:'loc_mode',l:'¿Cuándo funciona?',t:'select',v:j.loc_mode,o:[['off','Apagada'],['prueba','Modo prueba, en cualquier sitio'],['on','Durante la Jornada, en el colegio']]},{k:'loc_ver',l:'¿Quién ve a los demás?',t:'select',v:j.loc_ver,o:[['responsables','Administradores y responsables'],['todos','Todo el equipo']]}],
-      async v=>{ await setJ(v); await loadPos(); },{note:'Cada persona decide en «Mi panel» si la comparte. Al cambiar el modo se borran las posiciones guardadas.'});
-  },
   async backup(e){ busy(e,true); toast(await backup()?'Copia guardada ✅':'⚠️ No se pudo guardar la copia'); busy(e,false); },
   resetAsk(){
     form('Borrar datos de prueba',[{k:'lista',l:'Lista de asistencia y reparto',t:'check'},{k:'tickets',l:'Tickets cobrados',t:'check'},{k:'torneos',l:'Partidos y resultados',t:'check',h:'Los equipos se conservan.'},{k:'ingresos',l:'Bingo y otras ganancias',t:'check'}],async v=>{
@@ -285,12 +274,11 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){ e.preventDefault(); A[e.target.dataset.act](e.target); }
   if(e.key==='Enter'&&e.target.id==='aPass'&&authMode==='login') A.login(document.querySelector('[data-act=login]'));
 });
-document.addEventListener('input',e=>{ if(e.target.dataset.in==='posQ'){ posQ=e.target.value; $('posL').innerHTML=posRows(); } if(e.target.dataset.in==='given'){ given=e.target.value; $('posV').innerHTML=vuelta(toCents(given),cartTotal()); } if($('drawP')) drawPrev(); });
+document.addEventListener('input',e=>{ if(e.target.dataset.in==='given'){ given=e.target.value; $('posV').innerHTML=vuelta(toCents(given),cartTotal()); } if($('drawP')) drawPrev(); });
 document.addEventListener('change',e=>{ if(e.target.dataset.ch==='pubReal') $('pubR').hidden=e.target.value!=='*'; });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&me&&me.status==='approved') reload(); });
 window.addEventListener('online',()=>flush()); window.addEventListener('offline',()=>{ offline=true; netBanner(); });
 setInterval(()=>{ if(outbox.length) flush(); },20000);
-setInterval(()=>{ if(tab==='mapa'&&verLoc()&&document.visibilityState==='visible'&&!$('sheet').innerHTML) loadPos().then(posRender); },30000);
 const link = h => { if(!h) return; pendingLink=h; if(/^#(apuntarse|recuperar)/.test(h)) boot(); else if(!loading) deepLink(); };
 window.addEventListener('hashchange',()=>link(location.hash));
 if('serviceWorker' in navigator&&!window.DEMO){

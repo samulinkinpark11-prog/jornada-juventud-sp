@@ -97,22 +97,6 @@ create table if not exists public.checkin_codes (
   updated_at timestamptz default now()
 );
 
--- ---------- UBICACIÓN DEL EQUIPO (app Traccar Client) ----------
--- Solo se guarda la ÚLTIMA posición de cada uno, sin recorrido, y se borra al terminar la Jornada.
-alter table public.jornada add column if not exists loc_mode text not null default 'off' check (loc_mode in ('off','prueba','on'));
-alter table public.jornada add column if not exists loc_ver text not null default 'responsables' check (loc_ver in ('responsables','todos'));
-create table if not exists public.loc_tokens (      -- clave secreta del móvil de cada uno; nadie la puede leer
-  member_id uuid primary key references public.members(id) on delete cascade,
-  token text not null unique,
-  consent_at timestamptz not null default now()
-);
-create table if not exists public.positions (
-  member_id uuid primary key references public.members(id) on delete cascade,
-  lat double precision, lng double precision, acc int, batt int,
-  outside boolean not null default false,
-  at timestamptz not null
-);
-
 -- ---------- TORNEOS ----------
 create table if not exists public.torneos (
   sport text primary key check (sport in ('futbol','voley')),
@@ -281,60 +265,6 @@ $$;
 create or replace function public.team_sport(t uuid) returns text
 language sql stable security definer set search_path = public as $$ select sport from teams where id = t; $$;
 
-create or replace function public.puede_localizar() returns boolean
-language sql stable security definer set search_path = public as $$
-  select public.is_admin() or (public.is_approved() and ((select loc_ver from jornada where id = 1) = 'todos'
-    or exists (select 1 from assignments where is_manager and member_id = public.my_member())));
-$$;
--- Aceptar compartir mi ubicación: devuelve la clave de mi móvil (una nueva cada vez)
-create or replace function public.compartir_ubicacion() returns text
-language plpgsql security definer set search_path = public as $$
-declare mid uuid; t text;
-begin
-  mid := public.my_member(); if mid is null then raise exception 'Tu usuario no está asociado a ningún nombre de la lista'; end if;
-  if (select loc_mode from jornada where id = 1) = 'off' then raise exception 'La ubicación no está activada'; end if;
-  t := replace(gen_random_uuid()::text, '-', '');
-  insert into loc_tokens (member_id, token) values (mid, t) on conflict (member_id) do update set token = excluded.token, consent_at = now();
-  return t;
-end $$;
-create or replace function public.dejar_ubicacion() returns void
-language plpgsql security definer set search_path = public as $$
-begin
-  delete from loc_tokens where member_id = public.my_member(); delete from positions where member_id = public.my_member();
-end $$;
-create or replace function public.comparto_ubicacion() returns boolean
-language sql stable security definer set search_path = public as $$ select exists (select 1 from loc_tokens where member_id = public.my_member()); $$;
--- La llama la función «notify» con lo que manda el móvil. Fuera de horario no guarda nada; fuera del colegio, no guarda el sitio.
-create or replace function public.guardar_posicion(p_token text, p_lat float8, p_lng float8, p_acc float8, p_batt float8, p_at timestamptz) returns text
-language plpgsql security definer set search_path = public as $$
-declare mid uuid; j record; d float8; fuera boolean;
-begin
-  select member_id into mid from loc_tokens where token = p_token; if mid is null then return 'desconocido'; end if;
-  select * into j from jornada where id = 1;
-  if j.loc_mode = 'off' then return 'apagado'; end if;
-  if j.loc_mode = 'on' and (j.status <> 'en_curso' or exists (select 1 from attendance where member_id = mid and "leave" is not null)) then
-    delete from positions where member_id = mid; return 'fuera de horario'; end if;
-  if p_lat is null or p_lng is null or abs(p_lat) > 90 or abs(p_lng) > 180 then return 'sin posicion'; end if;
-  p_at := least(coalesce(p_at, now()), now()); if p_at < now() - interval '15 minutes' then return 'antigua'; end if;
-  d := 111320 * sqrt(power(p_lat - j.lat, 2) + power((p_lng - j.lng) * cos(radians(j.lat)), 2));
-  fuera := d > 220 + least(coalesce(p_acc, 0), 100);
-  insert into positions (member_id, lat, lng, acc, batt, outside, at)
-  values (mid, case when fuera and j.loc_mode = 'on' then null else p_lat end, case when fuera and j.loc_mode = 'on' then null else p_lng end,
-    least(round(coalesce(p_acc, 0)), 9999)::int, case when p_batt between 0 and 100 then round(p_batt)::int end, fuera, p_at)
-  on conflict (member_id) do update set lat = excluded.lat, lng = excluded.lng, acc = excluded.acc, batt = excluded.batt, outside = excluded.outside, at = excluded.at
-    where positions.at <= excluded.at;
-  return 'ok';
-end $$;
--- Al terminar la Jornada, o al apagar la ubicación, se borran todas las posiciones
-create or replace function public.borrar_posiciones() returns trigger
-language plpgsql security definer set search_path = public as $$
-begin
-  if (new.status in ('terminada','repartida') and old.status = 'en_curso' and new.loc_mode <> 'prueba') or (new.loc_mode <> old.loc_mode) then delete from positions where true; end if;
-  return new;
-end $$;
-drop trigger if exists al_terminar on public.jornada;
-create trigger al_terminar after update on public.jornada for each row execute function public.borrar_posiciones();
-
 create or replace function public.username_available(u text) returns boolean
 language sql stable security definer set search_path = public as $$
   select not exists (select 1 from profiles where lower(username) = lower(u));
@@ -455,7 +385,7 @@ create trigger on_auth_user_created after insert on auth.users for each row exec
 -- ---------- PERMISOS (Row Level Security) ----------
 do $$ declare t text; r record; begin
   foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','checkin_codes','torneos','teams','team_admin','matches',
-    'products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets','loc_tokens','positions'] loop
+    'products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','push_subscriptions','backups','cron_state','app_secrets'] loop
     execute format('alter table public.%I enable row level security', t);
     for r in select policyname from pg_policies where schemaname = 'public' and tablename = t loop
       execute format('drop policy %I on public.%I', r.policyname, t);
@@ -477,7 +407,6 @@ create policy cambia on public.profiles for update using (public.is_admin()) wit
 create policy borra on public.profiles for delete using (public.is_admin());
 create policy mia on public.attendance for select using (member_id = public.my_member());
 create policy lee on public.announcements for select using (public.is_approved() and (audience = 'all' or public.is_admin()));
-create policy ve on public.positions for select using (member_id = public.my_member() or public.puede_localizar());
 create policy mio on public.push_subscriptions for all using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 -- Responsables: cada uno su actividad (no pueden nombrar a otros responsables)
@@ -502,7 +431,7 @@ create policy resp on public.signups for select using (
 
 -- ---------- TIEMPO REAL ----------
 do $$ declare t text; begin
-  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements','positions'] loop
+  foreach t in array array['members','profiles','jornada','settings','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'] loop
     begin execute format('alter publication supabase_realtime add table public.%I', t); exception when others then null; end;
   end loop;
 end $$;
@@ -511,11 +440,10 @@ end $$;
 grant usage on schema public to anon, authenticated, service_role;
 revoke all on all tables in schema public from anon;
 grant select, insert, update, delete on all tables in schema public to authenticated;
-revoke all on public.app_secrets, public.cron_state, public.loc_tokens from anon, authenticated;
+revoke all on public.app_secrets, public.cron_state from anon, authenticated;
 grant usage, select on all sequences in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated, service_role;
-revoke execute on function public.guardar_posicion(text, float8, float8, float8, float8, timestamptz) from authenticated;
 grant execute on function public.jornada_publica(), public.apuntarse(jsonb), public.username_available(text) to anon;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;

@@ -58,7 +58,7 @@ function vPanel(){
   else if(j.status==='terminada') f='<div class="card"><h2>Se están haciendo las cuentas</h2><p class="muted" style="margin:0">Cuando se reparta verás aquí lo que has ganado.</p></div>';
   else if(j.status==='repartida'&&a) f=`<section class="gano"><div>Has ganado en la Jornada</div><div class="v">${eur(a.amount_cents)}</div><div>${a.present_min?`Has trabajado ${minTxt(a.present_min)}${a.late_min?` · llegaste ${minTxt(a.late_min)} tarde`:''}${a.early_min?` · te fuiste ${minTxt(a.early_min)} antes`:''}`:'No consta tu asistencia'}</div></section>`;
   return hero()+f+`<div class="card"><h2>Lo que me toca</h2>${as.length?as.map(x=>`<div class="li"><span style="font-size:25px">${area(x.area).icon}</span><div class="g"><b>${esc(x.role)}${x.note?': '+esc(x.note):''}</b><br><span class="det">${esc(area(x.area).name)}${turno(x)?' · '+turno(x):''}</span></div>${x.is_manager?'<span class="tag az">Responsable</span>':''}</div>`).join(''):'<p class="muted" style="margin:0">Todavía no tienes ninguna tarea asignada.</p>'}</div>`
-   +ubicCard()+seul()+(pushOn?'':`<div class="card"><h2>Activa los avisos</h2>${pushBody()}</div>`);
+   +seul()+(pushOn?'':`<div class="card"><h2>Activa los avisos</h2>${pushBody()}</div>`);
 }
 
 /* ---------- MAPA ---------- */
@@ -89,8 +89,7 @@ function vMapa(){
     ${Z.map(court).join('')}
     <g class="z" data-act="place" data-v="caja" role="button" tabindex="0" aria-label="Caja de tickets">${lbl(446,428,'🎟️ Caja')}</g>
     <g class="z" data-act="place" data-v="entrada" role="button" tabindex="0" aria-label="Entrada"><circle cx="847" cy="822" r="24" fill="#0A3FA8" stroke="#fff" stroke-width="4"/><path d="M847 834v-22M838 821l9-10 9 10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>${lbl(700,846,'Entrada: puerta azul',0,'#0A3FA8')}</g>
-    ${posPins()}
-  </svg></div>${posList()}
+  </svg></div>
   <div class="tiles">${chip('barra','🍔','Barra',gente('barra'))}${chip('caja','🎟️','Caja de tickets',gente('caja'))}${chip('capilla','🙏','Capilla',J().rosario_time?'Rosario a las '+J().rosario_time:'Hora del rosario por fijar')}${chip('menu','📋','Menú y precios',plural(D.products.filter(p=>p.active&&p.price_cents).length,'producto'))}</div>
   <div class="card"><h2>Jugándose ahora</h2>${lives.map(mRow).join('')||'<p class="muted" style="margin:0">No hay ningún partido en marcha.</p>'}</div>`;
 }
@@ -123,48 +122,6 @@ function placeSheet(k){
   if(k==='capilla') return sheet(`<h2>🙏 Capilla</h2><p>${j.rosario_time?`Rezo del rosario a las <b>${esc(j.rosario_time)}</b>.`:'La hora del rosario está por fijar.'}${j.rosario_point?` Punto de encuentro: <b>${esc(j.rosario_point)}</b>.`:''}</p><h3>Quién se encarga</h3>${people('capilla')}`);
   const a=area(k);
   sheet(`<h2>${a.icon} ${esc(a.name)}</h2><h3>${j.status==='en_curso'?'Quién está ahora':'Quién se encarga'}</h3>${people(k)}${k==='barra'?'<button class="btn sec" data-act="place" data-v="menu">Ver menú y precios</button>':''}`);
-}
-
-/* ---------- UBICACIÓN DEL EQUIPO (la manda la app Traccar Client) ---------- */
-const TR = 'org.traccar.client://', PXM = 6.195;     // píxeles del plano por metro, medido con coordenadas reales
-const verLoc = () => (J().loc_mode||'off')!=='off' && (isAdmin() || J().loc_ver==='todos' || mine().some(a=>a.is_manager));
-const enPlano = p => ({x:847+(p.lng-J().lng)*111320*Math.cos(J().lat*Math.PI/180)*PXM, y:822-(p.lat-J().lat)*111320*PXM});
-const LUG = [...Z.map(z=>[z[0].length<3?'la pista '+z[0]:z[0]==='Pabellón'?'el pabellón':'la pista de baloncesto',z[1],z[2]]),['el vestuario',673,68],['la barra',414,392],['la entrada',847,822],['el teatro',340,560]];
-const cercaDe = p => { const c=enPlano(p); return LUG.map(l=>[l[0],Math.hypot(l[1]-c.x,l[2]-c.y)]).sort((a,b)=>a[1]-b[1])[0][0]; };
-const minPos = p => Math.max(0,Math.round((Date.now()-new Date(p.at))/60000)), hace = m => m<1?'ahora mismo':m<60?`hace ${m} min`:`hace ${Math.floor(m/60)} h`;
-let posSel=null, posQ='';
-const posOrd = () => D.positions.filter(p=>member(p.member_id)).sort((a,b)=>mName(a.member_id).localeCompare(mName(b.member_id),'es'));
-const enMapa = p => { if(p.lat==null) return false; const c=enPlano(p); return c.x>236&&c.x<1000&&c.y>-6&&c.y<884; };
-function posPins(){
-  if(!verLoc()) return '';
-  return posOrd().filter(enMapa).sort((a,b)=>(a.member_id===posSel)-(b.member_id===posSel)).map(p=>{
-    const c=enPlano(p), s=p.member_id===posSel, viejo=minPos(p)>10, n=mName(p.member_id), ini=n.split(' ').map(x=>x[0]).slice(0,2).join('').toUpperCase(), nom=esc(n.split(' ').slice(0,2).join(' ')), w=nom.length*11.5+24, tx=Math.max(240+w/2,Math.min(996-w/2,c.x));
-    return `<g class="z" data-act="posSel" data-id="${p.member_id}" role="button" tabindex="0" aria-label="${esc(n)}">${s?`<circle cx="${c.x}" cy="${c.y}" r="${Math.min(150,Math.max(30,(p.acc||0)*PXM))}" fill="#E4303D" opacity=".18"/>`:''}<circle cx="${c.x}" cy="${c.y}" r="${s?24:19}" fill="${viejo?'#7C879E':'#E4303D'}" stroke="#fff" stroke-width="4"/><text x="${c.x}" y="${c.y+6}" text-anchor="middle" font-size="17" fill="#fff">${esc(ini)}</text>${s?`<g transform="translate(${tx} ${c.y<60?c.y+48:c.y-44})"><rect x="${-w/2}" y="-17" width="${w}" height="34" rx="17" fill="#0F1E3F"/><text y="7" text-anchor="middle" font-size="20" fill="#fff">${nom}</text></g>`:''}</g>`; }).join('');
-}
-const posRow = p => { const m=minPos(p), sitio=p.outside?(p.lat!=null?'Fuera del colegio':'Fuera del colegio (no se guarda dónde)'):('Cerca de '+cercaDe(p)).replace('de el ','del ');
-  return `<button class="li" data-act="posSel" data-id="${p.member_id}"><i class="dot ${m<=10?'abs':''}"></i><span class="g"><b>${esc(mName(p.member_id))}</b><br><span class="det">${sitio}${p.batt!=null?` · batería ${p.batt}%`:''}</span></span><span class="tag ${m<=3?'ok':m<=10?'late':''}">${hace(m)}</span></button>`; };
-const posRows = () => { const l=posOrd().filter(p=>norm(mName(p.member_id)).includes(norm(posQ))); return l.map(posRow).join('')||`<p class="muted" style="margin:10px 0 0">${D.positions.length?'Nadie con ese nombre está compartiendo su ubicación.':'Todavía no ha llegado ninguna posición.'}</p>`; };
-function posList(){
-  if(!verLoc()) return '';
-  return `<div class="card"><h2>Dónde está cada uno</h2>${J().loc_mode==='prueba'?'<p class="hint" style="margin:-4px 0 8px">Modo prueba: también guarda la posición fuera del colegio.</p>':''}<input data-in="posQ" type="search" placeholder="Buscar a alguien" aria-label="Buscar a alguien" value="${esc(posQ)}"><div id="posL">${posRows()}</div><p class="hint">En gris, quien lleva más de 10 minutos sin mandar su posición. Dentro de los edificios puede fallar bastante.</p></div>`;
-}
-function ubicCard(){
-  if((J().loc_mode||'off')==='off'||!me.member_id||J().status==='terminada'||J().status==='repartida') return '';
-  const p=find('positions',me.member_id);
-  return `<div class="card"><h2>Mi ubicación en el mapa</h2><p class="muted" style="margin:0">${D.comparto?(p?`La estás compartiendo. Última posición: ${hace(minPos(p))}.`:'Todavía no ha llegado tu posición. Repasa los pasos.'):`Para que ${J().loc_ver==='todos'?'el equipo':'los responsables'} puedan encontrarte si hace falta. Es voluntario.`}</p><button class="btn ${D.comparto?'sec':''}" data-act="ubic">${D.comparto?'Ver los pasos o dejar de compartir':'Compartir mi ubicación'}</button></div>`;
-}
-let locTok=null;
-function ubicSheet(){
-  const st=(n,t,x)=>`<h3>${n}. ${t}</h3>${x}`, a=(u,t,c='')=>`<a class="btn ${c}" href="${esc(u)}">${t}</a>`, ios=/iPhone|iPad|iPod/.test(navigator.userAgent), and=/Android/.test(navigator.userAgent);
-  const tienda=`${and?'':a('https://apps.apple.com/app/traccar-client/id843156974','Abrir en la App Store','sec')}${ios?'':a('https://play.google.com/store/apps/details?id=org.traccar.client','Abrir en Google Play','sec')}`;
-  if(!D.comparto||!locTok) return sheet(`<h2>Compartir mi ubicación</h2><p>Se usa otra app gratuita, <b>Traccar Client</b>, que manda tu posición aunque el móvil esté bloqueado.</p>
-    <div class="card" style="background:var(--fondo);border:0"><p style="margin:0">• La ven ${J().loc_ver==='todos'?'todas las personas del equipo':'los administradores y los responsables'}.<br>• Solo se guarda tu última posición, no el recorrido.<br>${J().loc_mode==='prueba'?'• <b>Ahora está en modo prueba:</b> se guarda estés donde estés, también fuera del colegio.':'• Solo funciona mientras dura la Jornada. Si sales del colegio no se guarda dónde estás.'}<br>• Se borra al terminar, y puedes dejarlo cuando quieras.<br>• Gasta más batería: trae un cargador.</p></div>
-    <label class="check"><input type="checkbox" id="locOk"><span>Acepto compartir mi ubicación. Si soy menor de edad, mis padres están de acuerdo.</span></label><button class="btn" data-act="locOn">Continuar</button>${D.comparto?'<button class="btn danger" data-act="locOff">Dejar de compartir</button>':''}`);
-  const cfg=TR+'config?'+new URLSearchParams({url:CFG.SUPABASE_URL+'/functions/v1/notify',id:locTok,accuracy:'highest',interval:'60',distance:'15',heartbeat:'300',buffer:'false',stop_detection:'false',wakelock:'true'}).toString();
-  sheet(`<h2>Tres pasos en este móvil</h2>${st(1,'Instala Traccar Client',tienda+'<p class="hint">Ábrela una vez y vuelve aquí.</p>')}
-    ${st(2,'Configúrala',a(cfg,'Configurar Traccar')+'<p class="hint">Se abre Traccar y pregunta si cambia la configuración: di que sí. No tienes que escribir nada.</p>')}
-    ${st(3,'Enciéndela',a(TR+'action/start','Empezar a compartir','sol')+`<p class="hint">Cuando pida permiso de ubicación, elige <b>${ios?'«Permitir al usar la app» y después «Cambiar a permitir siempre»':'«Permitir siempre»'}</b>, con la ubicación exacta activada.${ios?'':' Si pide quitar el ahorro de batería, acepta.'} Si el botón no la enciende, activa «Seguimiento continuo» dentro de Traccar.</p>`)}
-    <h3>Para dejarlo</h3>${a(TR+'action/stop','Apagar Traccar','sec')}<button class="btn danger" data-act="locOff">Dejar de compartir y borrar mi posición</button>`);
 }
 
 /* ---------- TORNEOS ---------- */

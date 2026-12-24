@@ -131,13 +131,6 @@ async function reminders() {
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
-    // Posición que manda la app Traccar Client (formulario con id, lat, lon, accuracy, batt, timestamp)
-    if ((req.headers.get('content-type') || '').includes('form-urlencoded')) {
-      const f = new URLSearchParams(await req.text()), n = (k: string) => { const v = parseFloat(f.get(k) ?? ''); return isNaN(v) ? null : v; }, t = n('timestamp');
-      const { data, error } = await db.rpc('guardar_posicion', { p_token: f.get('id') ?? '', p_lat: n('lat'), p_lng: n('lon'), p_acc: n('accuracy'), p_batt: n('batt'), p_at: t ? new Date(t * 1000).toISOString() : null });
-      if (error) { console.error('posicion', error); return json({ error: 'no guardada' }, 500); }
-      return json({ ok: true, r: data });
-    }
     const body = await req.json().catch(() => ({})), type = body.type, sec = await secrets();
 
     if (type === 'vapid') return json({ key: sec.vapid_public, mail: !!MAIL.priv });
