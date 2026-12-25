@@ -8,7 +8,7 @@ document.addEventListener('click',e=>{
   const f=A[el.dataset.act]; if(f) f(el);
 });
 document.addEventListener('keydown',e=>{
-  if(e.key==='Escape') sheet('');
+  if(e.key==='Escape'&&!$('qrNum')) sheet('');
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){ e.preventDefault(); A[e.target.dataset.act](e.target); }
   if(e.key==='Enter'&&e.target.id==='aPass'&&authMode==='login') A.login(document.querySelector('[data-act=login]'));
 });

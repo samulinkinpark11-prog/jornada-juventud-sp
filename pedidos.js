@@ -62,8 +62,8 @@ async function ticketQr(t,vu=0){
   try{ await loadScript('lib/qrcode.js','qrcode'); }catch(e){ pantEspera=false; pantCart(); return toast('📴 No se ha podido cargar el QR'); }
   sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped" id="qrNum">${t.num||'…'}</div>${extra}</div><div class="qr" id="qrTk"></div>
     <p style="text-align:center;margin:6px 0"><b>Que lo escanee con la cámara de su móvil.</b></p><p class="hint" style="text-align:center">Si no tiene cobertura, que le haga una foto: también vale en la barra.</p>
-    ${porPedir(t)?`<button class="btn sec" data-act="pick" data-id="${t.id}">No tiene móvil: pedir yo a la barra</button>`:'<p class="hint" style="text-align:center">Ya lo ha pedido todo.</p>'}<button class="btn" data-act="closeSheet">Siguiente cliente</button>`);
-  const r=qrcode(0,'M'); r.addData(tkUrl(t)); r.make(); $('qrTk').innerHTML=r.createSvgTag({cellSize:6,margin:0,scalable:true}); qrTicket=t.id; pantEspera=false; pantQr(t,vu);
+    ${porPedir(t)?`<button class="btn sec" data-act="pick" data-id="${t.id}">No tiene móvil: pedir yo a la barra</button>`:'<p class="hint" style="text-align:center">Ya lo ha pedido todo.</p>'}<button class="btn" data-act="sigCli">Siguiente cliente</button>`);
+  const r=qrcode(0,'M'); r.addData(tkUrl(t)); r.make(); $('qrTk').innerHTML=r.createSvgTag({cellSize:6,margin:0,scalable:true}); qrTicket=t.id; pantEspera=false; pantQr(t,vu); pantFijo=pantUlt!=='null'&&pantUlt!=='';
 }
 
 /* ---------- barra ---------- */
@@ -139,16 +139,18 @@ function vBarra(){
 const canal = window.BroadcastChannel ? new BroadcastChannel('jornada') : null;
 const emite = m => { if(canal&&!esPant) try{ canal.postMessage(JSON.parse(JSON.stringify(m))); }catch(e){} };
 const miCaja = () => Number(ls('jor-caja'))||0;
-let pantUlt='null', pantCola=Promise.resolve(), pantT=null, pantEspera=false;
+let pantUlt='null', pantCola=Promise.resolve(), pantT=null, pantEspera=false, pantFijo=false;      // pantFijo: el QR no se quita hasta «Siguiente cliente» o el pedido siguiente
+// Cada ventana solo limpia lo que ha puesto ella: puede haber otra de la app abierta en el mismo PC
+const pantMia = v => { try{ if(v===undefined) return sessionStorage.getItem('jor-pviva'); sessionStorage.setItem('jor-pviva',v); }catch(e){} };
 function pantCaja(d){
   const j=JSON.stringify(d||null); if(esPant||j===pantUlt) return; const caja=miCaja(); if(!caja||!PRE()||!me) return;
-  pantUlt=j; ls('jor-pviva',d?'1':''); const at=new Date().toISOString(); emite({caja,d,at});
+  pantUlt=j; pantMia(d?'1':''); const at=new Date().toISOString(); emite({caja,d,at});
   clearTimeout(pantT); pantT=setTimeout(()=>{ pantCola=pantCola.then(()=>sb.from('caja_pantalla').upsert({caja,data:d||null,at})).catch(()=>{}); },d&&!d.cart?0:250);   // al teclear solo se guarda lo último
 }
 // Lo que ve el cliente mientras pide y paga. El QR del pedido tiene preferencia
 function pantCart(){
-  if(esPant||pantEspera||$('qrNum')) return;
-  if(pantUlt==='null'&&ls('jor-pviva')) pantUlt='';      // se recargó la caja a medias: hay que limpiar la pantalla
+  if(esPant||pantEspera||pantFijo) return;
+  if(pantUlt==='null'&&pantMia()) pantUlt='';      // se recargó la caja a medias: hay que limpiar la pantalla
   const l=Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return p&&{id,name:p.name,n,c:p.price_cents}; }).filter(Boolean);
   pantCaja(l.length?{cart:l,total:cartTotal(),...($('payTot')?{pay:payM,given:payM==='efectivo'?toCents(given)||0:0}:{})}:null);
 }
@@ -232,7 +234,8 @@ Object.assign(A,{
   agotar(e){ const p=find('products',e.dataset.id); if(!p) return; p.agotado=!p.agotado; const env=write({kind:'rpc',table:'products',fn:'marcar_agotado',args:{p_id:p.id,p_agotado:p.agotado}}); render(); agotaSheet(); toast(p.agotado?p.name+': agotado, ya no se vende':p.name+' vuelve a la venta'); return env; },
   pick(e){ pick=null; pickSheet(find('tickets',e.dataset.id)); },
   pickN(e){ const t=find('tickets',pick.id), i=queda(t).find(x=>x.id===e.dataset.id); pick.n[i.id]=Math.max(0,Math.min(i.queda,pick.n[i.id]+Number(e.dataset.v))); pickSheet(t); },
-  pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
+  pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; pantFijo=false; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
+  sigCli(){ pantFijo=false; sheet(''); render(); },
   async pantFull(){ pitar(); const e=document.documentElement; pantSolo=true; if(e.requestFullscreen) try{ await e.requestFullscreen(); }catch(x){ pantSolo=false; } renderPant(); },
   pantTele(){ if(!pantW||pantW.closed) return toast('La ventana de la tele se ha cerrado. Ábrela otra vez'); try{ pantW.postMessage({full:1},{targetOrigin:location.origin==='null'?'*':location.origin,delegate:'fullscreen'}); sheet(''); }catch(x){ toast('Pulsa «Pantalla completa» en la propia tele'); } },
   pantOtra(){ proyecta(pantQ); }, pantAqui(){ sheet(''); abrePant(pantQ); },

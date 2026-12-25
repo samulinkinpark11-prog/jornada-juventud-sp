@@ -10,7 +10,7 @@ const EMO = ['📣','⚠️','✅','⏰','📍','⚽','🏐','🍔','🎟️','�
 let recOk=false;
 
 const A = {
-  closeSheet:()=>sheet(''), retry:()=>boot(), goG(e){ go('gestion',e.dataset.v); }, place(e){ placeSheet(e.dataset.v); },
+  closeSheet:e=>{ if($('qrNum')&&e&&e.classList.contains('sheet-bg')) return; if($('qrNum')) return A.sigCli(); sheet(''); }, retry:()=>boot(), goG(e){ go('gestion',e.dataset.v); }, place(e){ placeSheet(e.dataset.v); },
   sport(e){ sport=e.dataset.v; render(); }, tv(e){ tv=e.dataset.v; render(); },
   async formSave(e){ const f=formDef; busy(e,true); const r=await f.save(formVals()); if(r===false) return busy(e,false); if(formDef===f&&e.isConnected) sheet(''); render(); },
   async formDel(){ if(!confirm('¿Seguro?')) return; const f=formDef.del; sheet(''); await f(); render(); },
@@ -141,7 +141,7 @@ const A = {
   resume(){ setJ({status:'en_curso',end_time:null}); render(); }, showQr(e){ showQr(e.dataset.v); }, scan(e){ startScan(e.dataset.v); },
 
   /* caja */
-  posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ posUlt=e.dataset.id; cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
+  posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ pantFijo=false; posUlt=e.dataset.id; cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
   pagar(){ if(quitaAgotados()) return render(); given=''; payM='efectivo'; paySheet(); },
   payM(e){ payM=e.dataset.v; paySheet(); },
   payN(e){ given=(Number(e.dataset.v)/100).toFixed(2).replace('.',','); $('posG').value=given; payUI(); },
