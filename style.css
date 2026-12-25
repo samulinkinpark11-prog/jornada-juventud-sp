@@ -225,3 +225,6 @@ body.pant main{padding:0;background:var(--azul);color:#fff;position:relative;ove
 .pm h2{color:var(--sol);font-size:clamp(22px,4vmin,58px);margin:0 0 1vh}
 .pm section div{display:flex;justify-content:space-between;gap:2vw;font-size:clamp(17px,3.1vmin,46px);padding:.5vh 0}
 .pm section b{white-space:nowrap}
+.pos .ago{opacity:1;background:var(--fondo);border-style:dashed;color:var(--sub);cursor:default}
+.pos .ago small{color:var(--bad);font-weight:700}
+.li .btn.sm{width:auto;margin:0;flex:0 0 auto}

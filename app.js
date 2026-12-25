@@ -143,6 +143,7 @@ const A = {
   /* caja */
   posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
   cobrar(e){
+    if(quitaAgotados()) return render();
     const tot=cartTotal(), g=toCents(given), ef=e.dataset.v==='efectivo'; if(!tot) return; if(ef&&g&&g<tot) return toast('Falta dinero: '+eur(tot-g));
     const t={id:newId(),...(PED()?{token:newToken()}:{}),items:Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return {id,name:p.name,n,c:p.price_cents}; }),total_cents:tot,pay:e.dataset.v,voided:false,created_by:authUser.id,created_at:new Date().toISOString()};
     D.tickets.push(t); cart={}; given=''; render(); if(!PED()) toast(ef&&g>tot?`Cobrado. Vuelta: ${eur(g-tot)}`:'Cobrado '+eur(tot)); const env=write({table:'tickets',kind:'insert',rows:[t]});

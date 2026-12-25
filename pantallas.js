@@ -91,7 +91,7 @@ function vMapa(){
     <g class="z" data-act="place" data-v="caja" role="button" tabindex="0" aria-label="Caja de tickets"><path d="M0 -70A143 70 0 0 1 0 70Z" fill="#FF9F45" transform="translate(414 392) rotate(37.6)"/><g fill="none" stroke="#fff" stroke-width="4" transform="translate(414 392) rotate(37.6)" pointer-events="none"><ellipse rx="143" ry="70"/><path d="M0 -70V70"/></g>${lbl(446,428,'🎟️ Caja')}</g>
     <g class="z" data-act="place" data-v="entrada" role="button" tabindex="0" aria-label="Entrada"><circle cx="847" cy="822" r="24" fill="#0A3FA8" stroke="#fff" stroke-width="4"/><path d="M847 834v-22M838 821l9-10 9 10" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/>${lbl(700,846,'Entrada: puerta azul',0,'#0A3FA8')}</g>
   </svg></div>
-  <div class="tiles">${chip('barra','🍔','Barra',gente('barra'))}${chip('caja','🎟️','Caja de tickets',gente('caja'))}${chip('capilla','🙏','Capilla',J().rosario_time?'Rosario a las '+J().rosario_time:'Hora del rosario por fijar')}${chip('menu','📋','Menú y precios',plural(D.products.filter(p=>p.active&&p.price_cents).length,'producto'))}</div>
+  <div class="tiles">${chip('barra','🍔','Barra',gente('barra'))}${chip('caja','🎟️','Caja de tickets',gente('caja'))}${chip('capilla','🙏','Capilla',J().rosario_time?'Rosario a las '+J().rosario_time:'Hora del rosario por fijar')}${chip('menu','📋','Menú y precios',plural(D.products.filter(seVende).length,'producto'))}</div>
   <div class="card"><h2>Jugándose ahora</h2>${lives.map(mRow).join('')||'<p class="muted" style="margin:0">No hay ningún partido en marcha.</p>'}</div>`;
 }
 const mSort = (a,b) => (a.start_time||'99').localeCompare(b.start_time||'99') || (a.court||'').localeCompare(b.court||'');
@@ -116,7 +116,7 @@ function courtSheet(k){
 function placeSheet(k){
   if(PISTAS.futbol.includes(k)||PISTAS.voley.includes(k)) return courtSheet(k);
   const j=J();
-  if(k==='menu') return sheet(`<h2>📋 Menú y precios</h2>${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&p.active&&p.price_cents).sort((a,b)=>a.sort-b.sort); return l.length?`<h3>${t}</h3>${l.map(p=>`<div class="li"><span class="g">${esc(p.name)}</span><span class="r">${eur(p.price_cents)}</span></div>`).join('')}`:''; }).join('')||'<p class="muted">Todavía no hay platos.</p>'}`);
+  if(k==='menu') return sheet(`<h2>📋 Menú y precios</h2>${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&seVende(p)).sort((a,b)=>a.sort-b.sort); return l.length?`<h3>${t}</h3>${l.map(p=>`<div class="li"><span class="g">${esc(p.name)}</span><span class="r">${eur(p.price_cents)}</span></div>`).join('')}`:''; }).join('')||'<p class="muted">Todavía no hay platos.</p>'}`);
   if(k==='Baloncesto') return sheet('<h2>🏀 Pista de baloncesto</h2><p>Libre para juegos con los niños y tiros a canasta.</p>');
   if(k==='vestuario') return sheet('<h2>🚿 Vestuario y WC</h2><p>Aquí os podéis cambiar y usar los baños.</p>');
   if(k==='entrada') return sheet(`<h2>🚪 Entrada: puerta azul</h2><p>${esc(j.address)}</p><button class="btn" data-act="shareLoc">${I.share} Compartir ubicación</button><a class="btn sec" href="${mapUrl()}" target="_blank" rel="noopener">Cómo llegar</a>`);

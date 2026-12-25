@@ -1,6 +1,19 @@
 /* Pedidos: el QR que da la caja, la pantalla de la barra y el QR impreso de la barra. */
 const PED = () => !!J().bar_code;                      // false hasta que se ejecute el supabase.sql con los pedidos
 const PRE = () => J().pantallas!==undefined;            // con el supabase.sql de las pantallas
+// Agotado (con el supabase.sql que lo trae)
+const AGO = () => D.products.some(p=>p.agotado!==undefined);
+const seVende = p => p.active&&p.price_cents&&!p.agotado;
+const puedeAgotar = () => AGO()&&(inArea('barra')||manages('caja'));
+// Si se agota algo que ya estaba marcado en la caja, se quita del ticket antes de cobrar
+function quitaAgotados(){ const l=Object.keys(cart).map(id=>find('products',id)).filter(p=>p&&p.agotado); l.forEach(p=>delete cart[p.id]); if(l.length) toast(`Se ha agotado: ${l.map(p=>p.name).join(', ')}. Lo he quitado del ticket`); return l.length; }
+// Lo que ya está pagado y aún no se ha entregado
+const pagadas = id => D.tickets.filter(t=>!t.voided).reduce((s,t)=>s+t.items.filter(i=>i.id===id).reduce((a,i)=>a+i.n,0)-comDe(t.id).filter(c=>c.status==='entregada').reduce((a,c)=>a+c.items.filter(i=>i.id===id).reduce((x,i)=>x+i.n,0),0),0);
+function agotaSheet(){
+  const y=$('sheet').querySelector('.sheet')?.scrollTop||0;
+  sheet(`<h2>¿Qué se ha agotado?</h2><p class="muted" style="margin:0">Se quita al momento de la caja y del menú. Si vuelve a haber, púlsalo otra vez.</p>${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&p.active&&p.price_cents).sort((a,b)=>a.sort-b.sort); return l.length?`<h3>${t}</h3>${l.map(p=>{ const n=pagadas(p.id); return `<div class="li"><span class="g"><b class="${p.agotado?'fuera':''}">${esc(p.name)}</b>${p.agotado?' <span class="tag abs">Agotado</span>':''}${n>0?`<br><span class="det">${n===1?'1 ya pagado':n+' ya pagados'} sin entregar</span>`:''}</span><button class="btn sm ${p.agotado?'':'sec'}" data-act="agotar" data-id="${p.id}" aria-label="${p.agotado?'Vuelve a haber':'Agotar'}: ${esc(p.name)}">${p.agotado?'Vuelve a haber':'Agotar'}</button></div>`; }).join('')}`:''; }).join('')||'<p class="muted">Todavía no hay nada a la venta.</p>'}`);
+  const s=$('sheet').querySelector('.sheet'); if(s) s.scrollTop=y;
+}
 const tkUrl = t => location.origin+location.pathname.replace(/[^/]*$/,'')+'t.html#'+t.token;
 const barUrl = () => location.origin+location.pathname.replace(/[^/]*$/,'')+'t.html#b='+J().bar_code;
 const newToken = () => Array.from(crypto.getRandomValues(new Uint8Array(12))).map(b=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[b%32]).join('');
@@ -94,6 +107,7 @@ function vBarra(){
   const nueva=c=>`<div class="com">${cab(c)}<div class="g">${its(c)}<span class="det ${minDe(c.created_at)>=10?'neg':''}">Recibido ${hace(c.created_at)}</span></div><div class="cbt"><button class="btn sm sol" data-act="com" data-id="${c.id}" data-v="${PRE()?'preparando':'entregada'}">${PRE()?'Preparar':'Listo'}</button>${mas(c)}</div></div>`;
   const prep=c=>`<div class="com gr">${cab(c)}<div class="g">${its(c)}<span class="det">${c.status==='lista'?'<b>Avisado</b> '+hace(c.ready_at||c.created_at):'En preparación, '+hace(c.prep_at||c.created_at)}</span></div><div class="cbt"><button class="btn sm" data-act="com" data-id="${c.id}" data-v="entregada">Listo</button><button class="ic" data-act="com" data-id="${c.id}" data-v="lista" aria-label="Avisar en la pantalla de que recojan el ${c.num}">Avisar</button>${mas(c)}</div></div>`;
   return head('Pedidos de la barra',PRE()?`<button class="btn sm sec" data-act="pantBar">${I.pant} Pantalla</button>`:'')+`<div class="row" style="margin-bottom:12px"><button class="btn sol" style="margin:0" data-act="barScan">${I.qr} Escanear</button><input id="barN" data-in="barN" enterkeyhint="go" autocomplete="off" placeholder="Nº de pedido" aria-label="Número de pedido" style="flex:0 1 42%"></div>
+    ${puedeAgotar()?(l=>`<button class="btn sec" style="margin:0 0 12px" data-act="agotaVer">${l.length?'Agotado: '+l.map(p=>esc(p.name)).join(', '):'Se ha agotado algo'}</button>`)(D.products.filter(p=>p.active&&p.agotado)):''}
     ${N.length+P.length>1?`<p class="tott">Por hacer en total: ${Object.entries(tot).sort((a,b)=>b[1]-a[1]).map(([n,x])=>`<b>${x}</b> ${esc(n)}`).join(' · ')}</p>`:''}
     <div class="dos"><div class="card"><h2>Recibidos (${N.length})</h2>${N.map(nueva).join('')||'<div class="empty">No hay pedidos nuevos.</div>'}</div>
     <div class="card cantar"><h2>En preparación (${P.length})</h2>${P.map(prep).join('')||'<div class="empty" style="color:inherit">Nada en marcha.</div>'}${P.length?'<p style="margin:12px 0 0;font-size:14px">Pulsa «Listo» cuando ya se lo haya llevado. Con «Avisar» su número parpadea en la pantalla.</p>':''}</div></div>
@@ -134,7 +148,7 @@ function renderPant(){
   } else {
     const d=pcaja.d, cats=[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']];
     if(d&&window.qrcode){ const r=qrcode(0,'M'); r.addData(tkUrl(d)); r.make(); h=`<div class="pc"><div class="q">${r.createSvgTag({cellSize:6,margin:0,scalable:true})}</div><div class="t"><p>Tu pedido es el</p><b class="n">${d.num??'…'}</b><p class="tt">Total: ${eur(d.total)}</p><h2>Escanea el QR con la cámara de tu móvil</h2><p>¿Sin cobertura? Hazle una foto.</p></div></div>`; }
-    else { if(d) loadScript('lib/qrcode.js','qrcode').then(renderPant).catch(()=>{}); h=`<div class="pm"><h1>${esc(J().title)}</h1><div class="cc">${cats.map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&p.active&&p.price_cents).sort((a,b)=>a.sort-b.sort); return l.length?`<section><h2>${t}</h2>${l.map(p=>`<div><span>${esc(p.name)}</span><b>${eur(p.price_cents)}</b></div>`).join('')}</section>`:''; }).join('')}</div></div>`; }
+    else { if(d) loadScript('lib/qrcode.js','qrcode').then(renderPant).catch(()=>{}); h=`<div class="pm"><h1>${esc(J().title)}</h1><div class="cc">${cats.map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&seVende(p)).sort((a,b)=>a.sort-b.sort); return l.length?`<section><h2>${t}</h2>${l.map(p=>`<div><span>${esc(p.name)}</span><b>${eur(p.price_cents)}</b></div>`).join('')}</section>`:''; }).join('')}</div></div>`; }
   }
   if(!pantSolo) h+='<button class="btn sol full" data-act="pantFull">Pantalla completa</button>';
   if(offline||!navigator.onLine) h+='<div class="sinr">Sin conexión</div>';
@@ -153,7 +167,8 @@ Object.assign(A,{
   com(e){ sheet(''); estadoComanda(e.dataset.id,e.dataset.v); },
   comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Listo, ya se lo ha llevado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Devolver al ticket</button><p class="hint">Si lo devuelves, sale de la lista y el cliente podrá pedirlo más tarde.</p>`); },
   comBack(e){ if(confirm('¿Quitarlo de la lista y devolverlo a su ticket?')) A.com({dataset:{id:e.dataset.id,v:'devuelta'}}); },
-  barScan(){ scanTicket(); },
+  barScan(){ scanTicket(); }, agotaVer(){ agotaSheet(); },
+  agotar(e){ const p=find('products',e.dataset.id); if(!p) return; p.agotado=!p.agotado; const env=write({kind:'rpc',table:'products',fn:'marcar_agotado',args:{p_id:p.id,p_agotado:p.agotado}}); render(); agotaSheet(); toast(p.agotado?p.name+': agotado, ya no se vende':p.name+' vuelve a la venta'); return env; },
   pick(e){ pick=null; pickSheet(find('tickets',e.dataset.id)); },
   pickN(e){ const t=find('tickets',pick.id), i=queda(t).find(x=>x.id===e.dataset.id); pick.n[i.id]=Math.max(0,Math.min(i.queda,pick.n[i.id]+Number(e.dataset.v))); pickSheet(t); },
   pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
@@ -170,3 +185,5 @@ Object.assign(A,{
 document.addEventListener('keydown',e=>{ if(e.key!=='Enter'||e.target.id!=='barN') return; const v=e.target.value.trim().toUpperCase(), m=v.match(/([A-HJ-NP-Z2-9]{12})$/); e.target.value=''; e.target.blur(); if(!v) return;
   if(m) return abrirTicket(t=>t.token===m[1],'Puede ser un QR de otra cosa.'); if(/^\d+$/.test(v)) return abrirTicket(t=>Number(t.num)===Number(v),`No hay ningún pedido con el número ${esc(v)}.`); toast('Escribe solo el número'); });
 setInterval(()=>{ if(me&&(enBarra()||PANT[0]==='barra')&&document.visibilityState==='visible'){ despierta(); refCom(); } },esPant?8000:15000);
+// La caja y su pantalla repasan la carta cada poco, por si se pierde un aviso de «Agotado»
+setInterval(async()=>{ if(!me||loading||outbox.length||!AGO()||document.visibilityState!=='visible'||!(PANT[0]==='caja'||(tab==='gestion'&&sub==='caja'))) return; const a=JSON.stringify(D.products); try{ await loadT('products'); }catch(e){ return; } if(a===JSON.stringify(D.products)) return; if(esPant) renderPant(); else if(editing()) later=true; else render(); },10000);
