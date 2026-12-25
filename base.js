@@ -1,5 +1,5 @@
 /* JORNADA DE JUVENTUD SP · base: datos, guardado sin cobertura, acceso. Viene de la app del coro. */
-const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.6', T = window.Torneo, M = window.Dinero;
+const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.7', T = window.Torneo, M = window.Dinero;
 const DEF = { tolerance:10, step:50, mode:'proporcional', donaciones_reparto:false, tramos:[{upto:10,pct:100},{upto:60,pct:90},{upto:180,pct:70},{upto:9999,pct:50}] };
 const PK = {attendance:'member_id', team_admin:'team_id', torneos:'sport', areas:'key'};
 const LISTS = ['members','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'];
@@ -50,9 +50,9 @@ const I = {
 };
 function toast(t){ const e=$('toast'); e.textContent=t; e.classList.add('on'); clearTimeout(toast.t); toast.t=setTimeout(()=>e.classList.remove('on'),2800); }
 function sheet(html){
-  if(!html) pantCaja(null);
   stopScan(); stopQr();
   $('sheet').innerHTML = html ? `<div class="sheet-bg" data-act="closeSheet"><div class="sheet" role="dialog" aria-modal="true"><button class="sheet-x" data-act="closeSheet" aria-label="Cerrar">✕</button>${html}</div></div>` : '';
+  if(!html) pantCart();
 }
 function busy(el,on){ if(el) el.disabled=on; }
 function traducir(m){

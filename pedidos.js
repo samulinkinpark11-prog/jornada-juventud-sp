@@ -57,12 +57,13 @@ function estadoComanda(id,st){
 
 /* ---------- caja: el QR del cliente ---------- */
 let qrTicket=null;
-async function ticketQr(t,extra=''){
-  try{ await loadScript('lib/qrcode.js','qrcode'); }catch(e){ return toast('📴 No se ha podido cargar el QR'); }
+async function ticketQr(t,vu=0){
+  const extra=vu>0?`<p style="margin:0;font-size:18px">Vuelta: <b>${eur(vu)}</b></p>`:'';
+  try{ await loadScript('lib/qrcode.js','qrcode'); }catch(e){ pantEspera=false; pantCart(); return toast('📴 No se ha podido cargar el QR'); }
   sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped" id="qrNum">${t.num||'…'}</div>${extra}</div><div class="qr" id="qrTk"></div>
     <p style="text-align:center;margin:6px 0"><b>Que lo escanee con la cámara de su móvil.</b></p><p class="hint" style="text-align:center">Si no tiene cobertura, que le haga una foto: también vale en la barra.</p>
     ${porPedir(t)?`<button class="btn sec" data-act="pick" data-id="${t.id}">No tiene móvil: pedir yo a la barra</button>`:'<p class="hint" style="text-align:center">Ya lo ha pedido todo.</p>'}<button class="btn" data-act="closeSheet">Siguiente cliente</button>`);
-  const r=qrcode(0,'M'); r.addData(tkUrl(t)); r.make(); $('qrTk').innerHTML=r.createSvgTag({cellSize:6,margin:0,scalable:true}); qrTicket=t.id; pantCaja({token:t.token,num:t.num||null,total:t.total_cents});
+  const r=qrcode(0,'M'); r.addData(tkUrl(t)); r.make(); $('qrTk').innerHTML=r.createSvgTag({cellSize:6,margin:0,scalable:true}); qrTicket=t.id; pantEspera=false; pantQr(t,vu);
 }
 
 /* ---------- barra ---------- */
@@ -136,11 +137,20 @@ function vBarra(){
 const canal = window.BroadcastChannel ? new BroadcastChannel('jornada') : null;
 const emite = m => { if(canal&&!esPant) try{ canal.postMessage(JSON.parse(JSON.stringify(m))); }catch(e){} };
 const miCaja = () => Number(ls('jor-caja'))||0;
-let pantViva=false, pantCola=Promise.resolve();
+let pantUlt='null', pantCola=Promise.resolve(), pantT=null, pantEspera=false;
 function pantCaja(d){
-  if(esPant||(!d&&!pantViva)) return; pantViva=!!d; const caja=miCaja(); if(!caja||!PRE()||!me) return;
-  const at=new Date().toISOString(); emite({caja,d,at}); pantCola=pantCola.then(()=>sb.from('caja_pantalla').upsert({caja,data:d,at})).catch(()=>{});
+  const j=JSON.stringify(d||null); if(esPant||j===pantUlt) return; const caja=miCaja(); if(!caja||!PRE()||!me) return;
+  pantUlt=j; ls('jor-pviva',d?'1':''); const at=new Date().toISOString(); emite({caja,d,at});
+  clearTimeout(pantT); pantT=setTimeout(()=>{ pantCola=pantCola.then(()=>sb.from('caja_pantalla').upsert({caja,data:d||null,at})).catch(()=>{}); },d&&!d.cart?0:250);   // al teclear solo se guarda lo último
 }
+// Lo que ve el cliente mientras pide y paga. El QR del pedido tiene preferencia
+function pantCart(){
+  if(esPant||pantEspera||$('qrNum')) return;
+  if(pantUlt==='null'&&ls('jor-pviva')) pantUlt='';      // se recargó la caja a medias: hay que limpiar la pantalla
+  const l=Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return p&&{id,name:p.name,n,c:p.price_cents}; }).filter(Boolean);
+  pantCaja(l.length?{cart:l,total:cartTotal(),...($('payTot')?{pay:payM,given:payM==='efectivo'?toCents(given)||0:0}:{})}:null);
+}
+const pantQr = (t,vu) => pantCaja({token:t.token,num:t.num||null,total:t.total_cents,...(vu>0?{vu}:{})});
 const abrePant = q => { const w=window.open(location.origin==='null'?location.href.split('#')[0]+'#pantalla='+q:location.pathname+'#pantalla='+q,'pant-'+q,'popup,width=1100,height=700'); toast(w?'Lleva la ventana a la tele y pulsa «Pantalla completa»':'El navegador ha bloqueado la ventana. Permite las ventanas emergentes'); };
 let pcaja={d:null,at:''}, vistas=null, fuera=[], pantSolo=false, pantIni=false;
 async function leeCaja(){ try{ const r=await q(sb.from('caja_pantalla').select('*').eq('caja',Number(PANT[1])||1).maybeSingle(),true); if(r&&new Date(r.at)>new Date(pcaja.at||0)) pcaja={d:r.data,at:r.at}; }catch(e){} renderPant(); }
@@ -150,6 +160,9 @@ function iniciaPant(){
   if(PANT[0]==='caja'){ sb.channel('caja-pantalla').on('postgres_changes',{event:'*',schema:'public',table:'caja_pantalla'},()=>leeCaja()).subscribe(); setInterval(leeCaja,5000); leeCaja(); }
 }
 let pantHtml='';
+// Encoge la letra de las listas largas hasta que quepan enteras
+function ajustaPant(){ document.querySelectorAll('.pant .fit').forEach(e=>{ e.style.fontSize=''; let f=parseFloat(getComputedStyle(e).fontSize); while(f>11&&e.scrollHeight>e.clientHeight+1){ f-=1; e.style.fontSize=f+'px'; } }); }
+if(esPant) addEventListener('resize',()=>ajustaPant());
 function renderPant(){
   if(loading){ return; } const barra=PANT[0]==='barra';
   if(!PRE()||!(inArea('caja')||(barra&&inArea('barra')))){ chrome(false); $('app').innerHTML=`<div class="card"><h2>Esta pantalla no se puede abrir</h2><p>${PRE()?'Entra con un usuario que esté en la barra o en la caja.':'Falta ejecutar en Supabase el archivo supabase.sql nuevo.'}</p><button class="btn sec" data-act="logout">Cambiar de usuario</button></div>`; return; }
@@ -162,13 +175,20 @@ function renderPant(){
     const N=l(c=>c.status==='nueva','created_at'), P=l(c=>c.status==='preparando','prep_at'), L=l(c=>c.status==='lista','ready_at');
     h=`<div class="pb"><section class="p1"><h2>Recibidos</h2><div class="nn">${n(N)}</div></section><section class="p2"><h2>En preparación</h2><div class="nn">${n(L,'av')}${n(P)}</div>${L.length?'<p>Si tu número parpadea, ven a recogerlo.</p>':''}</section>${fuera.length?`<section class="p3" role="status"><h2>Entregado</h2><div class="nn">${n(fuera)}</div></section>`:''}</div>`;
   } else {
+    const filas=l=>l.map(i=>`<div><span><b>${i.n}</b> × ${esc(i.name)}</span><b>${eur(i.n*i.c)}</b></div>`).join('');
     const d=pcaja.d, cats=[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']];
-    if(d&&window.qrcode){ const r=qrcode(0,'M'); r.addData(tkUrl(d)); r.make(); h=`<div class="pc"><div class="q">${r.createSvgTag({cellSize:6,margin:0,scalable:true})}</div><div class="t"><p>Tu pedido es el</p><b class="n">${d.num??'…'}</b><p class="tt">Total: ${eur(d.total)}</p><h2>Escanea el QR con la cámara de tu móvil</h2><p>¿Sin cobertura? Hazle una foto.</p></div></div>`; }
-    else { if(d) loadScript('lib/qrcode.js','qrcode').then(renderPant).catch(()=>{}); h=`<div class="pm"><h1>${esc(J().title)}</h1><div class="cc">${cats.map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&seVende(p)).sort((a,b)=>a.sort-b.sort); return l.length?`<section><h2>${t}</h2>${l.map(p=>`<div><span>${esc(p.name)}</span><b>${eur(p.price_cents)}</b></div>`).join('')}</section>`:''; }).join('')}</div></div>`; }
+    const carta=cats.map(([c,t])=>{ const l=D.products.filter(p=>p.cat===c&&seVende(p)).sort((a,b)=>a.sort-b.sort); return l.length?`<section><h2>${t}</h2>${l.map(p=>`<div><span>${esc(p.name)}</span><b>${eur(p.price_cents)}</b></div>`).join('')}</section>`:''; }).join('');
+    if(d&&d.cart){
+      const ped=`<div class="fit">${filas(d.cart)}</div>`, dif=(d.given||0)-d.total;
+      h=d.pay?`<div class="pp"><section class="tu"><h2>Tu pedido</h2>${ped}</section><section class="pg"><div><span>Total</span><b class="gr">${eur(d.total)}</b></div>${d.pay==='bizum'?'<p>Pago por Bizum</p>':`<div><span>Entregas</span><b>${d.given?eur(d.given):'–'}</b></div><div class="vt"><span>${d.given&&dif<0?'Faltan':'Te devolvemos'}</span><b class="gr">${d.given?eur(Math.abs(dif)):'–'}</b></div>`}</section></div>`
+        :`<div class="pp"><section class="ct"><div class="fit">${carta}</div></section><section class="tu"><h2>Tu pedido</h2>${ped}<div class="st"><span>Total</span><b>${eur(d.total)}</b></div><p>¿Está todo bien? Si falta o sobra algo, dilo ahora.</p></section></div>`;
+    }
+    else if(d&&window.qrcode){ const r=qrcode(0,'M'); r.addData(tkUrl(d)); r.make(); h=`<div class="pc"><div class="q">${r.createSvgTag({cellSize:6,margin:0,scalable:true})}</div><div class="t"><p>Tu pedido es el</p><b class="n">${d.num??'…'}</b><p class="tt">${d.vu?`Tu vuelta: ${eur(d.vu)}`:`Total: ${eur(d.total)}`}</p><h2>Escanea el QR con la cámara de tu móvil</h2><p>¿Sin cobertura? Hazle una foto.</p></div></div>`; }
+    else { if(d) loadScript('lib/qrcode.js','qrcode').then(renderPant).catch(()=>{}); h=`<div class="pm"><h1>${esc(J().title)}</h1><div class="cc">${carta}</div></div>`; }
   }
   if(!pantSolo) h+='<button class="btn sol full" data-act="pantFull">Pantalla completa</button>';
   if(offline||!navigator.onLine) h+='<div class="sinr">Sin conexión</div>';
-  if(h!==pantHtml||!$('app').firstChild){ pantHtml=h; $('app').innerHTML=h; }
+  if(h!==pantHtml||!$('app').firstChild){ pantHtml=h; $('app').innerHTML=h; ajustaPant(); }
 }
 
 async function barQrCanvas(){
@@ -200,7 +220,7 @@ Object.assign(A,{
   pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
   pantFull(){ pantSolo=true; pitar(); const e=document.documentElement; if(e.requestFullscreen) e.requestFullscreen().catch(()=>{}); renderPant(); },
   pantBar(){ sheet(`<h2>Pantalla para el público</h2><p>Enseña los números: recibidos, en preparación y entregados. No sale lo que ha pedido cada uno.</p><button class="btn" data-act="pantOpen" data-v="barra">Abrir en otra ventana</button><p class="hint">Conecta la tele al PC por HDMI, lleva allí la ventana y pulsa «Pantalla completa». En una tablet aparte, entra con un usuario de la barra y ábrela desde aquí.</p>`); },
-  pantAsk(){ const c=miCaja(); sheet(`<h2>Pantalla del cliente</h2><p>Al cobrar enseña el QR y el número en grande. Mientras tanto, el menú con los precios.</p><label>¿Qué caja es esta?</label><div class="seg">${[1,2,3].map(n=>`<button data-act="pantCajaN" data-v="${n}" class="${c===n?'on':''}">Caja ${n}</button>`).join('')}</div><button class="btn" data-act="pantOpen" data-v="caja" ${c?'':'disabled'}>Abrir en otra ventana</button>${c?'<button class="btn sec" data-act="pantCajaN" data-v="0">Dejar de usar la pantalla aquí</button>':''}<p class="hint">Conecta la tele al PC por HDMI, lleva allí la ventana y pulsa «Pantalla completa». Si la pantalla es una tablet aparte, elige en las dos el mismo número de caja y ábrela en la tablet.</p>`); },
+  pantAsk(){ const c=miCaja(); sheet(`<h2>Pantalla del cliente</h2><p>El cliente ve la carta y lo que va pidiendo, luego lo que entrega y la vuelta, y al final el QR con su número.</p><label>¿Qué caja es esta?</label><div class="seg">${[1,2,3].map(n=>`<button data-act="pantCajaN" data-v="${n}" class="${c===n?'on':''}">Caja ${n}</button>`).join('')}</div><button class="btn" data-act="pantOpen" data-v="caja" ${c?'':'disabled'}>Abrir en otra ventana</button>${c?'<button class="btn sec" data-act="pantCajaN" data-v="0">Dejar de usar la pantalla aquí</button>':''}<p class="hint">Conecta la tele al PC por HDMI, lleva allí la ventana y pulsa «Pantalla completa». Si la pantalla es una tablet aparte, elige en las dos el mismo número de caja y ábrela en la tablet.</p>`); },
   pantCajaN(e){ ls('jor-caja',e.dataset.v); A.pantAsk(); },
   pantOpen(e){ const v=e.dataset.v; sheet(''); abrePant(v==='caja'?'caja-'+miCaja():'barra'); },
   tkQr(e){ ticketQr(find('tickets',e.dataset.id)); },

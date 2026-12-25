@@ -106,9 +106,9 @@ function paySheet(){
     <button class="btn sec" data-act="closeSheet">Volver al pedido</button><button class="btn danger" data-act="payX">Anular pedido</button>`);
   payUI(); if(ef&&matchMedia('(pointer:fine)').matches) $('posG').focus();
 }
-function payUI(){ const v=$('posV'); if(!v) return; const g=toCents(given), d=g-payTot; $('posL').textContent=g&&d<0?'Faltan':'Vuelta'; v.textContent=g?eur(Math.abs(d)):'–'; v.className=g&&d<0?'neg':''; $('payOk').disabled=!g||d<0; }
+function payUI(){ const v=$('posV'); if(!v) return pantCart(); const g=toCents(given), d=g-payTot; $('posL').textContent=g&&d<0?'Faltan':'Vuelta'; v.textContent=g?eur(Math.abs(d)):'–'; v.className=g&&d<0?'neg':''; $('payOk').disabled=!g||d<0; pantCart(); }
 function vCaja(){
-  Object.keys(cart).forEach(id=>{ if(!find('products',id)) delete cart[id]; }); quitaAgotados(); if($('payTot')&&payTot!==cartTotal()) setTimeout(paySheet);
+  Object.keys(cart).forEach(id=>{ if(!find('products',id)) delete cart[id]; }); quitaAgotados(); if($('payTot')&&payTot!==cartTotal()) setTimeout(paySheet); setTimeout(pantCart);
   const ps=D.products.filter(p=>p.active&&p.price_cents&&p.cat===posCat).sort((a,b)=>!!a.agotado-!!b.agotado||a.sort-b.sort), tot=cartTotal(), ts=[...D.tickets].sort(desc('created_at'));
   return head('Caja de tickets',PRE()?`<button class="btn sm sec" data-act="pantAsk">${I.pant} Pantalla</button>`:'')+`<div class="seg">${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([k,l])=>`<button data-act="posCat" data-v="${k}" class="${posCat===k?'on':''}">${l}</button>`).join('')}</div>
     <div class="pos">${ps.map(p=>p.agotado?`<button disabled class="ago"><s>${esc(p.name)}</s><small>Agotado</small></button>`:`<button data-act="posAdd" data-id="${p.id}" class="${cart[p.id]?'on':''}">${esc(p.name)}<small>${eur(p.price_cents)}</small>${cart[p.id]?`<i>${cart[p.id]}</i>`:''}</button>`).join('')||'<p class="muted" style="grid-column:1/-1">Aquí no hay nada con precio. Ponlo en «Menú y precios».</p>'}</div>

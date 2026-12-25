@@ -237,3 +237,26 @@ body.pant main{padding:0;background:var(--azul);color:#fff;position:relative;ove
 .bil button{min-height:48px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--azul);font:inherit;font-weight:700;cursor:pointer}
 #payOk:disabled{opacity:.45;cursor:default}
 .li .ic:disabled{opacity:.35;cursor:default}
+
+/* Pantalla del cliente mientras pide y paga */
+.pp{height:100%;display:grid;grid-template-columns:1fr 1fr}
+.pp>section{padding:4vh 3vw;min-height:0;min-width:0;display:flex;flex-direction:column}
+.pp .fit{flex:1;min-height:0;overflow:hidden;font-size:clamp(17px,3.4vmin,50px)}
+.pp .fit div{display:flex;justify-content:space-between;gap:1.5vw;padding:.28em 0;line-height:1.2}
+.pp .fit div>b{white-space:nowrap}
+.pp .ct h2{color:var(--sol);font-size:1.3em;margin:0 0 .2em}
+.pp .ct section+section{margin-top:.8em}
+.pp .tu{background:#fff;color:var(--tinta)}
+.pp .tu h2{font-size:clamp(26px,5vmin,76px);margin:0 0 1.5vh;color:var(--azul)}
+.pp .tu .fit{font-size:clamp(20px,4vmin,60px)}
+.pp .tu .fit div{border-bottom:1px solid var(--line)}
+.pp .tu p{font-size:clamp(16px,2.6vmin,36px);margin:1.5vh 0 0}
+.st{display:flex;justify-content:space-between;align-items:baseline;gap:2vw;border-top:4px solid var(--azul);padding-top:1.5vh;font-size:clamp(20px,min(4.6vmin,3vw),70px);font-weight:700}
+.st b{font:800 clamp(34px,min(10vmin,6.6vw),150px)/1 var(--tit);white-space:nowrap}
+.pp .pg{justify-content:center;gap:4vh}
+.pg>div span{display:block;font-size:clamp(22px,4vmin,60px)}
+.pg>div b{font:800 clamp(32px,min(8vmin,6vw),120px)/1.05 var(--tit);white-space:nowrap}
+.pg>div b.gr{font-size:clamp(40px,min(12vmin,8vw),180px)}
+.pg .vt b{color:var(--sol)}
+.pg p{font-size:clamp(28px,6vmin,90px);font-weight:700;margin:0}
+@media(max-width:620px){.pp{grid-template-columns:1fr;grid-template-rows:2fr 3fr}}
