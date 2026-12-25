@@ -15,7 +15,11 @@ function render(){
   $('sub').textContent = J().status==='en_curso'?`En marcha desde las ${J().list_start}`:`Hola, ${(me.full_name||'').split(' ')[0]}`;
   if(loading){ $('app').innerHTML='<div class="empty">Cargando…</div>'; return; }
   const views={panel:vPanel,mapa:vMapa,torneos:vTorneos,avisos:vAvisos,perfil:vPerfil,gestion:()=>{ const x=GEST.find(g=>g.k===sub); return x&&x.ok()?x.v():vGestion(); }};
-  $('app').classList.toggle('ancho',tab==='gestion'&&sub==='barra'); $('app').innerHTML=(views[tab]||vPanel)();
+  $('app').classList.toggle('ancho',tab==='gestion'&&(sub==='barra'||sub==='caja'));
+  const sc={}; document.querySelectorAll('#app [data-sc]').forEach(e=>{ sc[e.dataset.sc]=e.scrollTop; });      // las columnas no saltan al repintar
+  $('app').innerHTML=(views[tab]||vPanel)();
+  document.querySelectorAll('#app [data-sc]').forEach(e=>{ e.scrollTop=sc[e.dataset.sc]||0; });
+  if(posUlt){ const l=document.querySelector('.tkl'), e=l&&l.querySelector(`[data-tk="${posUlt}"]`); if(e&&l.scrollHeight>l.clientHeight) l.scrollTop=Math.max(0,e.offsetTop+e.offsetHeight-l.offsetTop-l.clientHeight/2); posUlt=null; }
 }
 const go = (t,s) => { tab=t; sub=s||null; sheet(''); render(); $('app').scrollTop=0; };
 function deepLink(){

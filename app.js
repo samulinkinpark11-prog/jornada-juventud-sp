@@ -141,7 +141,7 @@ const A = {
   resume(){ setJ({status:'en_curso',end_time:null}); render(); }, showQr(e){ showQr(e.dataset.v); }, scan(e){ startScan(e.dataset.v); },
 
   /* caja */
-  posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
+  posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ posUlt=e.dataset.id; cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
   pagar(){ if(quitaAgotados()) return render(); given=''; payM='efectivo'; paySheet(); },
   payM(e){ payM=e.dataset.v; paySheet(); },
   payN(e){ given=(Number(e.dataset.v)/100).toFixed(2).replace('.',','); $('posG').value=given; payUI(); },
