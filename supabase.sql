@@ -193,6 +193,8 @@ create table if not exists public.caja_pantalla (
   data jsonb,
   at timestamptz not null default now()
 );
+alter table public.comandas add column if not exists editada_at timestamptz;
+alter table public.tickets add column if not exists cambios jsonb not null default '[]';   -- [{op,at,by,dif,antes}]
 create index if not exists comandas_ticket on public.comandas(ticket_id);
 create table if not exists public.gastos (
   id uuid primary key default gen_random_uuid(),
@@ -454,6 +456,64 @@ begin
 end $$;
 drop trigger if exists al_anular on public.tickets;
 create trigger al_anular after update on public.tickets for each row execute function public.ticket_anulado();
+-- La caja cambia un ticket ya cobrado: lo entregado no se toca, y lo que estuviera por hacer se corrige también en la barra
+create or replace function public.editar_ticket(p_id uuid, p_antes jsonb, p_items jsonb, p_op uuid) returns void
+language plpgsql security definer set search_path = public as $$
+declare t record; r record; k record; p record; quiero jsonb; tengo jsonb; antes jsonb; its jsonb := '[]'; mas jsonb := '[]'; cits jsonb;
+  n int; dado int; quitar int; aqui int; tocada uuid; total int; e record;
+begin
+  if not in_area('caja') then raise exception 'Solo la caja puede cambiar un ticket'; end if;
+  select * into t from tickets where id = p_id for update;
+  if t is null then raise exception 'No encontramos ese ticket'; end if;
+  if exists (select 1 from jsonb_array_elements(t.cambios) x where x->>'op' = p_op::text) then return; end if;   -- reintento del mismo cambio
+  if t.voided then raise exception 'Ese ticket está anulado'; end if;
+  if exists (select 1 from jsonb_array_elements(p_items) x where (x->>'n')::int not between 0 and 99) then raise exception 'Cantidad no válida'; end if;
+  select coalesce(jsonb_object_agg(x->>'id', (x->>'n')::int), '{}') into quiero from jsonb_array_elements(p_items) x where (x->>'n')::int > 0;
+  select coalesce(jsonb_object_agg(x->>'id', (x->>'n')::int), '{}') into antes from jsonb_array_elements(p_antes) x;
+  select coalesce(jsonb_object_agg(x->>'id', (x->>'n')::int), '{}') into tengo from jsonb_array_elements(t.items) x;
+  if antes <> tengo then raise exception 'Alguien acaba de cambiar este ticket. Ábrelo otra vez'; end if;
+  if quiero = tengo then raise exception 'No has cambiado nada'; end if;
+  -- lo que ya estaba en el ticket conserva su precio
+  for r in select x->>'id' id, x->>'name' name, (x->>'n')::int n, (x->>'c')::int c from jsonb_array_elements(t.items) x loop
+    n := coalesce((quiero->>r.id)::int, 0);
+    select coalesce(sum((y->>'n')::int) filter (where c.status = 'entregada'), 0), coalesce(sum((y->>'n')::int), 0) - n into dado, quitar
+      from comandas c, jsonb_array_elements(c.items) y where c.ticket_id = p_id and c.status <> 'devuelta' and y->>'id' = r.id;
+    if n < dado then raise exception 'De «%» ya se han entregado %', r.name, dado; end if;
+    if n > r.n then
+      if exists (select 1 from products where id::text = r.id and agotado) then raise exception '«%» está agotado', r.name; end if;
+      mas := mas || jsonb_build_object('id', r.id, 'name', r.name, 'n', n - r.n);
+    end if;
+    for k in select id, items from comandas where ticket_id = p_id and status in ('nueva','preparando','lista') order by status = 'nueva' desc, created_at desc loop
+      exit when quitar <= 0;
+      select coalesce(sum((y->>'n')::int), 0) into aqui from jsonb_array_elements(k.items) y where y->>'id' = r.id;
+      continue when aqui = 0;
+      aqui := least(aqui, quitar); quitar := quitar - aqui; tocada := k.id;
+      select coalesce(jsonb_agg(case when y->>'id' = r.id then jsonb_set(y, '{n}', to_jsonb((y->>'n')::int - aqui)) else y end) filter (where y->>'id' <> r.id or (y->>'n')::int > aqui), '[]')
+        into cits from jsonb_array_elements(k.items) y;
+      update comandas set items = cits, editada_at = now() where id = k.id;
+    end loop;
+    if n > 0 then its := its || jsonb_build_object('id', r.id, 'name', r.name, 'n', n, 'c', r.c); end if;
+  end loop;
+  -- lo nuevo, al precio de ahora
+  for e in select key id, value::int n from jsonb_each_text(quiero) where not tengo ? key loop
+    select * into p from products where id::text = e.id and active and price_cents > 0;
+    if p is null then raise exception 'Eso ya no está a la venta'; end if;
+    if p.agotado then raise exception '«%» está agotado', p.name; end if;
+    its := its || jsonb_build_object('id', e.id, 'name', p.name, 'n', e.n, 'c', p.price_cents);
+    mas := mas || jsonb_build_object('id', e.id, 'name', p.name, 'n', e.n);
+  end loop;
+  -- si lo que se quita ya estaba pedido en la barra, lo que lo sustituye entra en ese mismo pedido
+  if tocada is not null and jsonb_array_length(mas) > 0 then
+    select items into cits from comandas where id = tocada;
+    select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'n', s.n)) into cits
+      from (select y->>'id' id, max(y->>'name') name, sum((y->>'n')::int) n from jsonb_array_elements(cits || mas) y group by 1 order by min(y->>'name')) s;
+    update comandas set items = cits, status = case when status = 'lista' then 'preparando' else status end, ready_at = null where id = tocada;
+  end if;
+  update comandas set status = 'devuelta' where ticket_id = p_id and items = '[]'::jsonb;
+  select coalesce(sum((x->>'n')::int * (x->>'c')::int), 0) into total from jsonb_array_elements(its) x;
+  update tickets set items = case when its = '[]' then items else its end, total_cents = case when its = '[]' then total_cents else total end, voided = (its = '[]'),
+    cambios = cambios || jsonb_build_object('op', p_op, 'at', now(), 'by', auth.uid(), 'dif', total - t.total_cents, 'antes', t.items) where id = p_id;
+end $$;
 -- Los números vuelven a empezar en el 1 (solo si no queda ningún ticket)
 create or replace function public.reiniciar_numeros() returns void
 language plpgsql security definer set search_path = public as $$

@@ -12,6 +12,7 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){ e.preventDefault(); A[e.target.dataset.act](e.target); }
   if(e.key==='Enter'&&e.target.id==='aPass'&&authMode==='login') A.login(document.querySelector('[data-act=login]'));
 });
+document.addEventListener('change',e=>{ if(e.target.dataset.in==='edtP'&&e.target.value){ edt.n[e.target.value]=1; edtSheet(); } });
 document.addEventListener('input',e=>{ if(e.target.dataset.in==='given'){ given=e.target.value; payUI(); } if($('drawP')) drawPrev(); });
 document.addEventListener('change',e=>{ if(e.target.dataset.ch==='pubReal') $('pubR').hidden=e.target.value!=='*'; });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&me&&me.status==='approved') reload(); });

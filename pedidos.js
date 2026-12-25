@@ -83,7 +83,23 @@ async function abrirTicket(f,que){
   let t=D.tickets.find(f);
   if(!t){ try{ await loadT('tickets'); await loadCom(); t=D.tickets.find(f); }catch(e){} } else await loadCom();
   if(!t) return sheet(`<h2>No encuentro ese pedido</h2><p>${que}</p>${navigator.onLine?'':'<p class="hint">Este móvil está sin cobertura y puede que aún no lo conozca.</p>'}<button class="btn" data-act="barScan">Escanear otra vez</button>`);
+  if(tab==='gestion'&&sub==='caja') return A.ticket({dataset:{id:t.id}});
   pick=null; pickSheet(t);
+}
+
+/* ---------- cambiar un ticket ya cobrado ---------- */
+let edt=null;
+const entregado = (t,id) => comDe(t.id).filter(c=>c.status==='entregada').reduce((s,c)=>s+c.items.filter(i=>i.id===id).reduce((a,i)=>a+i.n,0),0);
+const edtPrecio = (t,id) => (t.items.find(i=>i.id===id)||{c:(find('products',id)||{}).price_cents||0}).c;
+const edtTotal = t => Object.entries(edt.n).reduce((s,[id,n])=>s+n*edtPrecio(t,id),0);
+function edtSheet(){
+  const t=find('tickets',edt.id), y=$('sheet').querySelector('.sheet')?.scrollTop||0, ids=Object.keys(edt.n), d=edtTotal(t)-edt.total, igual=ids.every(id=>edt.n[id]===(edt.base.find(b=>b.id===id)||{n:0}).n);
+  const otros=D.products.filter(p=>seVende(p)&&!ids.includes(p.id));
+  sheet(`<h2>Cambiar el pedido ${t.num}</h2>${ids.map(id=>{ const i=t.items.find(x=>x.id===id), p=find('products',id), dado=entregado(t,id), ago=p&&p.agotado, n=edt.n[id]; return `<div class="li"><span class="g"><b class="${n?'':'fuera'}">${esc(i?i.name:p.name)}</b>${ago?' <span class="tag abs">Agotado</span>':''}<br><span class="det">${eur(edtPrecio(t,id))}${dado?` · ${dado===1?'1 ya entregado':dado+' ya entregados'}`:''}</span></span><button class="ic" data-act="edtN" data-id="${id}" data-v="-1" ${n<=dado?'disabled':''} aria-label="Quitar uno">−</button><b style="min-width:26px;text-align:center;font-size:20px">${n}</b><button class="ic" data-act="edtN" data-id="${id}" data-v="1" ${ago&&n>=(i?i.n:0)?'disabled':''} aria-label="Añadir uno">＋</button></div>`; }).join('')}
+    ${otros.length?`<label for="edtP">Añadir otra cosa</label><select id="edtP" data-in="edtP"><option value="">Elige…</option>${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([c,l])=>{ const o=otros.filter(p=>p.cat===c).sort((a,b)=>a.sort-b.sort); return o.length?`<optgroup label="${l}">${o.map(p=>`<option value="${p.id}">${esc(p.name)} · ${eur(p.price_cents)}</option>`).join('')}</optgroup>`:''; }).join('')}</select>`:''}
+    <div class="ptot vu" role="status"><span>${d<0?'Hay que devolver':d>0?'Hay que cobrar':'Diferencia'}</span><b>${eur(Math.abs(d))}</b></div>
+    <button class="btn sol" id="edtOk" data-act="edtOk" ${igual?'disabled':''}>${d>0?`Cobrados ${eur(d)}: guardar el cambio`:ids.some(id=>edt.n[id])?'Guardar el cambio':'Devolver todo y anular'}</button><button class="btn sec" data-act="ticket" data-id="${t.id}">Dejarlo como estaba</button>`);
+  const s=$('sheet').querySelector('.sheet'); if(s) s.scrollTop=y;
 }
 async function scanTicket(){
   if(!navigator.mediaDevices) return toast('Este aparato no deja usar la cámara. Escribe el número.');
@@ -102,7 +118,7 @@ function vBarra(){
   const by=(f,k)=>D.comandas.filter(f).sort((a,b)=>String(a[k]||a.created_at).localeCompare(String(b[k]||b.created_at))), N=by(c=>c.status==='nueva','created_at'), P=by(c=>c.status==='preparando'||c.status==='lista','prep_at'), E=by(c=>c.status==='entregada','done_at').reverse();
   const tot={}; [...N,...P].forEach(c=>c.items.forEach(i=>{ tot[i.name]=(tot[i.name]||0)+i.n; })); despierta();
   const hace=s=>{ const m=minDe(s); return m<1?'ahora mismo':'hace '+m+' min'; };
-  const cab=c=>`<div class="cnum">${c.num??'…'}${vez(c)>1?`<small>${vez(c)}.ª vez</small>`:''}</div>`, its=c=>`<div class="cits">${c.items.map(i=>`<div><b>${i.n}</b> ${esc(i.name)}</div>`).join('')}</div>`;
+  const cab=c=>`<div class="cnum">${c.num??'…'}${vez(c)>1?`<small>${vez(c)}.ª vez</small>`:''}</div>`, its=c=>`<div class="cits">${c.editada_at?'<span class="tag late">Cambiado en caja</span>':''}${c.items.map(i=>`<div><b>${i.n}</b> ${esc(i.name)}</div>`).join('')}</div>`;
   const mas=c=>`<button class="ic" data-act="comOp" data-id="${c.id}" aria-label="Más opciones del pedido ${c.num}">⋯</button>`;
   const nueva=c=>`<div class="com">${cab(c)}<div class="g">${its(c)}<span class="det ${minDe(c.created_at)>=10?'neg':''}">Recibido ${hace(c.created_at)}</span></div><div class="cbt"><button class="btn sm sol" data-act="com" data-id="${c.id}" data-v="${PRE()?'preparando':'entregada'}">${PRE()?'Preparar':'Listo'}</button>${mas(c)}</div></div>`;
   const prep=c=>`<div class="com gr">${cab(c)}<div class="g">${its(c)}<span class="det">${c.status==='lista'?'<b>Avisado</b> '+hace(c.ready_at||c.created_at):'En preparación, '+hace(c.prep_at||c.created_at)}</span></div><div class="cbt"><button class="btn sm" data-act="com" data-id="${c.id}" data-v="entregada">Listo</button><button class="ic" data-act="com" data-id="${c.id}" data-v="lista" aria-label="Avisar en la pantalla de que recojan el ${c.num}">Avisar</button>${mas(c)}</div></div>`;
@@ -165,8 +181,18 @@ async function barQrCanvas(){
 
 Object.assign(A,{
   com(e){ sheet(''); estadoComanda(e.dataset.id,e.dataset.v); },
-  comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Listo, ya se lo ha llevado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Devolver al ticket</button><p class="hint">Si lo devuelves, sale de la lista y el cliente podrá pedirlo más tarde.</p>`); },
+  comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Listo, ya se lo ha llevado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Devolver al ticket</button><p class="hint">Si lo devuelves, sale de la lista y el cliente podrá pedirlo más tarde. Si no queda algo de lo que lleva, mándalo a la caja con su número: allí se lo cambian o le devuelven el dinero.</p>`); },
   comBack(e){ if(confirm('¿Quitarlo de la lista y devolverlo a su ticket?')) A.com({dataset:{id:e.dataset.id,v:'devuelta'}}); },
+  async tkEdit(e){ const id=e.dataset.id; e.disabled=true; try{ await loadT('tickets'); await loadCom(); }catch(x){ return toast('📴 Para cambiar un ticket hace falta conexión'); } const t=find('tickets',id); if(!t||t.voided) return A.closeSheet(); edt={id,op:newId(),total:t.total_cents,base:t.items.map(i=>({id:i.id,n:i.n})),n:Object.fromEntries(t.items.map(i=>[i.id,i.n]))}; edtSheet(); },
+  edtN(e){ const t=find('tickets',edt.id), id=e.dataset.id; edt.n[id]=Math.min(99,Math.max(entregado(t,id),edt.n[id]+Number(e.dataset.v))); edtSheet(); },
+  async edtOk(e){
+    const x=edt, t=find('tickets',x.id), d=edtTotal(t)-x.total, enBar=comDe(t.id).some(c=>c.status!=='entregada'), nada=!Object.values(x.n).some(Boolean); e.disabled=true;
+    try{ await q(sb.rpc('editar_ticket',{p_id:x.id,p_antes:x.base,p_items:Object.entries(x.n).map(([id,n])=>({id,n})),p_op:x.op})); }
+    catch(err){ if($('edtOk')) $('edtOk').disabled=false; return toast(isNetErr(err)?'📴 Sin conexión. Pulsa otra vez cuando vuelva: no se cobrará ni devolverá dos veces':err.message); }
+    try{ await loadT('tickets'); await loadCom(); saveCache(); }catch(err){}
+    render(); const por=t.pay==='bizum'?' por Bizum, que es como pagó':' en efectivo';
+    sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped">${t.num}</div><h2>${nada?'Ticket anulado':'Pedido cambiado'}</h2>${d<0?`<p style="font-size:20px;margin:8px 0">Devuélvele <b style="font-size:30px">${eur(-d)}</b>${por}.</p>`:d>0?`<p>Has cobrado ${eur(d)} más.</p>`:'<p>No hay diferencia de dinero.</p>'}${nada?'':`<p class="hint">${enBar?'La barra ya ve el pedido corregido. ':''}Su número y su QR siguen siendo los mismos.</p>`}</div>${nada?'':`<button class="btn sec" data-act="tkQr" data-id="${t.id}">Enseñar su QR</button>`}<button class="btn" data-act="closeSheet">Hecho</button>`);
+  },
   barScan(){ scanTicket(); }, agotaVer(){ agotaSheet(); },
   agotar(e){ const p=find('products',e.dataset.id); if(!p) return; p.agotado=!p.agotado; const env=write({kind:'rpc',table:'products',fn:'marcar_agotado',args:{p_id:p.id,p_agotado:p.agotado}}); render(); agotaSheet(); toast(p.agotado?p.name+': agotado, ya no se vende':p.name+' vuelve a la venta'); return env; },
   pick(e){ pick=null; pickSheet(find('tickets',e.dataset.id)); },
@@ -182,7 +208,7 @@ Object.assign(A,{
   async barQrSave(){ const c=await barQrCanvas(); c.toBlob(async b=>{ const f=new File([b],'qr-de-la-barra.png',{type:'image/png'}); if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f]}); }catch(x){} return; } const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=f.name; a.click(); }); }
 });
 // Escribir el número y pulsar Intro. También sirve para un lector de QR por USB, que «teclea» el código.
-document.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.id==='posG'){ e.preventDefault(); return $('payOk').disabled?toast('Apunta cuánto te dan'):$('payOk').click(); } if(e.key!=='Enter'||e.target.id!=='barN') return; const v=e.target.value.trim().toUpperCase(), m=v.match(/([A-HJ-NP-Z2-9]{12})$/); e.target.value=''; e.target.blur(); if(!v) return;
+document.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.id==='posG'){ e.preventDefault(); return $('payOk').disabled?toast('Apunta cuánto te dan'):$('payOk').click(); } if(e.key!=='Enter'||(e.target.id!=='barN'&&e.target.id!=='cajN')) return; const v=e.target.value.trim().toUpperCase(), m=v.match(/([A-HJ-NP-Z2-9]{12})$/); e.target.value=''; e.target.blur(); if(!v) return;
   if(m) return abrirTicket(t=>t.token===m[1],'Puede ser un QR de otra cosa.'); if(/^\d+$/.test(v)) return abrirTicket(t=>Number(t.num)===Number(v),`No hay ningún pedido con el número ${esc(v)}.`); toast('Escribe solo el número'); });
 setInterval(()=>{ if(me&&(enBarra()||PANT[0]==='barra')&&document.visibilityState==='visible'){ despierta(); refCom(); } },esPant?8000:15000);
 // La caja y su pantalla repasan la carta cada poco, por si se pierde un aviso de «Agotado»

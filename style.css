@@ -236,3 +236,4 @@ body.pant main{padding:0;background:var(--azul);color:#fff;position:relative;ove
 .bil{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
 .bil button{min-height:48px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--azul);font:inherit;font-weight:700;cursor:pointer}
 #payOk:disabled{opacity:.45;cursor:default}
+.li .ic:disabled{opacity:.35;cursor:default}

@@ -1,5 +1,5 @@
 /* JORNADA DE JUVENTUD SP · base: datos, guardado sin cobertura, acceso. Viene de la app del coro. */
-const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.5.2', T = window.Torneo, M = window.Dinero;
+const CFG = window.JORNADA_CONFIG || {}, VERSION = 'v1.6', T = window.Torneo, M = window.Dinero;
 const DEF = { tolerance:10, step:50, mode:'proporcional', donaciones_reparto:false, tramos:[{upto:10,pct:100},{upto:60,pct:90},{upto:180,pct:70},{upto:9999,pct:50}] };
 const PK = {attendance:'member_id', team_admin:'team_id', torneos:'sport', areas:'key'};
 const LISTS = ['members','areas','assignments','attendance','torneos','teams','team_admin','matches','products','tickets','gastos','cartera','ingresos','vendors','signups','announcements'];
