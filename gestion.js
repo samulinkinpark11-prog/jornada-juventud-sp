@@ -123,7 +123,7 @@ async function validar(list){
     patch('signups',s.id,{status:'ok'}); const quien=s.name+' '+s.surname;
     for(const x of sgDet(s)){
       if(SP[x.a]&&!D.teams.some(t=>t.sport===x.a&&norm(t.name)===norm(x.t))){ const id=newId(); await put('teams',{id,sport:x.a,name:x.t,grp:null,lot:Math.random()}); await put('team_admin',{team_id:id,contact:quien,phone:s.email,players:null,paid:false,paid_cents:0}); }
-      if(x.a==='mercadillo'&&!D.vendors.some(v=>norm(v.name)===norm(quien))) await put('vendors',{id:newId(),name:quien,sells:x.t,phone:s.email});
+      if(x.a==='mercadillo'&&!D.vendors.some(v=>norm(v.name)===norm(quien)||norm(v.owner||'')===norm(quien))) await put('vendors',{id:newId(),name:quien,...(await conResp()?{owner:quien}:{}),sells:x.t,phone:s.email});
     }
   }
   render(); await mandar(list.map(s=>s.id));
@@ -190,8 +190,11 @@ function vCapilla(){
 function vMenu(){
   return head('Menú y precios',add('prodEdit'))+(puedeAgotar()?'<button class="btn sec" style="margin:0 0 12px" data-act="agotaVer">Se ha agotado algo</button>':'')+[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([c,t])=>`<div class="card"><h2>${t}</h2>${D.products.filter(p=>p.cat===c).sort((a,b)=>a.sort-b.sort).map(p=>`<button class="li" data-act="prodEdit" data-id="${p.id}"><span class="g ${p.active?'':'fuera'}">${esc(p.name)}</span>${p.active?p.agotado?'<span class="tag abs">Agotado</span>':'':'<span class="tag">No se vende</span>'}<span class="r">${p.price_cents?eur(p.price_cents):'<span class="tag abs">Sin precio</span>'}</span></button>`).join('')||'<p class="muted" style="margin:0">Nada todavía.</p>'}</div>`).join('');
 }
+// El campo del responsable solo aparece si ya se ha ejecutado el supabase.sql que lo trae
+let hayResp=false;
+async function conResp(){ if(!hayResp) hayResp=D.vendors.some(v=>v.owner!==undefined); if(!hayResp) try{ const {error}=await sb.from('vendors').select('owner').limit(1); hayResp=!error; }catch(e){} return hayResp; }
 function vMercadillo(){
-  return head('Mercadillo',add('vendEdit','Puesto'))+`<div class="card">${[...D.vendors].sort(byName).map(v=>`<button class="li" data-act="vendEdit" data-id="${v.id}"><span class="g"><b>${esc(v.name)}</b><br><span class="det">${esc(v.sells||'Sin indicar qué vende')}${v.spot?' · '+esc(v.spot):''}</span></span></button>`).join('')||'<div class="empty">Todavía no hay puestos.</div>'}</div><p class="hint">Lo que gana cada puesto es suyo, así que no entra en las cuentas.</p>`;
+  return head('Mercadillo',add('vendEdit','Puesto'))+`<div class="card">${[...D.vendors].sort(byName).map(v=>`<button class="li" data-act="vendEdit" data-id="${v.id}"><span class="g"><b>${esc(v.name)}</b><br>${v.owner&&norm(v.owner)!==norm(v.name)?`<span class="det">Responsable: ${esc(v.owner)}</span><br>`:''}<span class="det">${esc(v.sells||'Sin indicar qué vende')}${v.spot?' · '+esc(v.spot):''}</span></span></button>`).join('')||'<div class="empty">Todavía no hay puestos.</div>'}</div><p class="hint">Lo que gana cada puesto es suyo, así que no entra en las cuentas.</p>`;
 }
 
 /* ---------- dinero ---------- */
@@ -261,7 +264,7 @@ async function excel(el){
     hoja('Otras ganancias',['Actividad','Concepto','Importe'],D.ingresos.map(x=>[x.area?area(x.area).name:'',x.concept,e(x.amount_cents)]),[2]);
     hoja('Equipos',['Deporte','Equipo','Grupo','Contacto','Teléfono o correo','Pagado','Importe'],D.teams.map(t=>{ const a=find('team_admin',t.id)||{}; return [SP[t.sport].n,t.name,t.grp||'',a.contact||'',a.phone||'',a.paid?'Sí':'No',e(a.paid?a.paid_cents:0)]; }),[6]);
     hoja('Partidos',['Deporte','Fase','Hora','Pista','Equipo 1','Equipo 2','Resultado','Árbitro'],[...D.matches].sort(mSort).map(m=>[SP[m.sport].n,mInfo(m),m.start_time||'',m.court||'',tn(m.home_id),tn(m.away_id),m.score_h!=null?`${m.score_h}-${m.score_a}${m.pen_h!=null?` (${m.pen_h}-${m.pen_a})`:''}`:'',m.referee||'']));
-    hoja('Mercadillo',['Nombre','Vende','Sitio'],D.vendors.map(v=>[v.name,v.sells||'',v.spot||'']));
+    hoja('Mercadillo',['Puesto','Responsable','Vende','Sitio'],D.vendors.map(v=>[v.name,v.owner||'',v.sells||'',v.spot||'']));
     const name=`jornada-${j.date||today()}.xlsx`, f=new File([X.write(wb,{bookType:'xlsx',type:'array'})],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
     if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f],title:name}); }catch(x){} }
     else { const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=name; document.body.appendChild(a); a.click(); a.remove(); }

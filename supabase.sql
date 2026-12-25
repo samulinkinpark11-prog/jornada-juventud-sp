@@ -229,6 +229,8 @@ create table if not exists public.vendors (
   created_at timestamptz default now()
 );
 
+alter table public.vendors add column if not exists owner text;   -- responsable del puesto
+
 -- ---------- APUNTADOS DESDE EL ENLACE PÚBLICO ----------
 create table if not exists public.signups (
   id uuid primary key default gen_random_uuid(),
