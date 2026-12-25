@@ -51,7 +51,7 @@ function crearComanda(t,items,ya){
   return write({kind:'rpc',table:'comandas',fn:'pedir_equipo',args:{p_ticket:t.id,p_items:items.map(i=>({id:i.id,n:i.n})),p_id:id,p_ya:!!ya}});
 }
 function estadoComanda(id,st){
-  const c=find('comandas',id); if(!c) return; c.status=st; const ya=new Date().toISOString(); if(st==='preparando') c.prep_at=c.prep_at||ya; c.ready_at=st==='lista'?ya:null; c.done_at=st==='entregada'?new Date().toISOString():null;
+  const c=find('comandas',id); if(!c) return; c.status=st; const ya=new Date().toISOString(); if(st==='preparando') c.prep_at=c.prep_at||ya; c.ready_at=st==='lista'?ya:null; setTimeout(pantToque,600); c.done_at=st==='entregada'?new Date().toISOString():null;
   emite({com:D.comandas}); render(); return write({kind:'rpc',table:'comandas',fn:'comanda_estado',args:{p_id:id,p_status:st}});
 }
 
@@ -145,7 +145,7 @@ const pantMia = v => { try{ if(v===undefined) return sessionStorage.getItem('jor
 function pantCaja(d){
   const j=JSON.stringify(d||null); if(esPant||j===pantUlt) return; const caja=miCaja(); if(!caja||!PRE()||!me) return;
   pantUlt=j; pantMia(d?'1':''); const at=new Date().toISOString(); emite({caja,d,at});
-  clearTimeout(pantT); pantT=setTimeout(()=>{ pantCola=pantCola.then(()=>sb.from('caja_pantalla').upsert({caja,data:d||null,at})).catch(()=>{}); },d&&!d.cart?0:250);   // al teclear solo se guarda lo último
+  clearTimeout(pantT); pantT=setTimeout(()=>{ pantCola=pantCola.then(()=>sb.from('caja_pantalla').upsert({caja,data:d||null,at})).then(pantToque).catch(()=>{}); },d&&!d.cart?0:250);   // al teclear solo se guarda lo último
 }
 // Lo que ve el cliente mientras pide y paga. El QR del pedido tiene preferencia
 function pantCart(){
@@ -157,6 +157,7 @@ function pantCart(){
 const pantQr = (t,vu) => pantCaja({token:t.token,num:t.num||null,total:t.total_cents,...(vu>0?{vu}:{})});
 // Manda la pantalla a la tele. Con Chrome o Edge en un PC se coloca sola en la segunda pantalla
 let pantW=null, pantQ='';
+const pantVuelta = () => { try{ return sessionStorage.getItem('jor-vuelta')==='1'&&!window.opener; }catch(e){ return false; } };
 const abrePant = (q,s) => { pantQ=q; pantW=window.open((location.origin==='null'?location.href.split('#')[0]:location.pathname)+'#pantalla='+q,'pant-'+q,s?`popup,left=${s.availLeft},top=${s.availTop},width=${s.availWidth},height=${s.availHeight}`:'popup,width=1100,height=700'); if(!pantW) toast('El navegador ha bloqueado la ventana. Permite las ventanas emergentes y pulsa otra vez'); return pantW; };
 const comoTele = `<ol class="pasos"><li>En el PC pulsa <b>Windows + K</b> y elige la tele. Si la tele pregunta, acepta. Con un cable HDMI, sáltate este paso.</li><li>Pulsa <b>Windows + P</b> y elige <b>Extender</b>, no «Duplicar».</li></ol>`;
 async function proyecta(q){
@@ -173,16 +174,37 @@ function iniciaPant(){
   addEventListener('message',e=>{ if(e.source===window.opener&&e.origin===location.origin&&e.data&&e.data.full) A.pantFull(); });      // orden de «Pantalla completa» desde el PC
   document.addEventListener('fullscreenchange',()=>{ pantSolo=!!document.fullscreenElement; renderPant(); });
   pantIni=true; document.body.classList.add('pant'); document.title=PANT[0]==='barra'?'Pantalla de la barra':'Pantalla de la caja '+(PANT[1]||1);
-  if(canal) canal.onmessage=e=>{ const m=e.data||{}; if(PANT[0]==='barra'&&m.com){ D.comandas=m.com; renderPant(); } if(PANT[0]==='caja'&&m.caja===(Number(PANT[1])||1)&&new Date(m.at)>=new Date(pcaja.at||0)){ pcaja={d:m.d,at:m.at}; renderPant(); } };
-  if(PANT[0]==='caja'){ sb.channel('caja-pantalla').on('postgres_changes',{event:'*',schema:'public',table:'caja_pantalla'},()=>leeCaja()).subscribe(); setInterval(leeCaja,5000); leeCaja(); }
+  if(canal&&!PKEY) canal.onmessage=e=>{ const m=e.data||{}; if(PANT[0]==='barra'&&m.com){ D.comandas=m.com; renderPant(); } if(PANT[0]==='caja'&&m.caja===(Number(PANT[1])||1)&&new Date(m.at)>=new Date(pcaja.at||0)){ pcaja={d:m.d,at:m.at}; renderPant(); } };
+  if(PANT[0]==='caja'&&!PKEY){ sb.channel('caja-pantalla').on('postgres_changes',{event:'*',schema:'public',table:'caja_pantalla'},()=>leeCaja()).subscribe(); setInterval(leeCaja,5000); leeCaja(); }
 }
+/* Pantalla en una tablet o un móvil: se abre con un enlace con clave, sin usuario. Pregunta cada poco y, además, la caja le da un toque cuando cambia algo */
+let pubN=0, pubIni=false;
+async function leePub(){
+  const n=++pubN, caja=PANT[0]==='caja'; let r;
+  try{ r=await q(sb.rpc('pantalla_ver',{p_clave:PKEY,p_caja:caja?Number(PANT[1])||1:null}),true); offline=false; }catch(e){ offline=true; if(!loading) renderPant(); return; }
+  if(n<pubN&&!loading) return;
+  if(!r){ loading=true; pantHtml=''; document.body.classList.remove('pant'); return renderMsg('Este enlace ya no vale','Pide en la caja o en la barra que te enseñen otra vez el QR de la pantalla.'); }
+  D.jornada={...D.jornada,title:r.title,pantallas:true}; if(r.products) D.products=r.products; if(r.comandas) D.comandas=r.comandas;
+  if(caja&&(!pcaja.at||!r.at||new Date(r.at)>=new Date(pcaja.at))) pcaja={d:r.data||null,at:r.at||''};
+  if(loading) document.body.classList.add('pant'); loading=false; renderPant();
+}
+function iniciaPub(){
+  if(pubIni) return leePub(); pubIni=true;
+  loading=true; chrome(false); $('app').innerHTML='<div class="empty">Cargando…</div>'; leePub(); setInterval(()=>{ if(document.visibilityState==='visible') leePub(); },2500);
+  document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') leePub(); });
+  try{ sb.channel('pant-'+PKEY).on('broadcast',{event:'x'},()=>leePub()).subscribe(); }catch(e){}
+}
+let pantCh=null;
+function pantToque(){ const k=J().pant_code; if(!k) return; try{ if(!pantCh||pantCh.k!==k){ const c=sb.channel('pant-'+k); c.subscribe(); pantCh={k,c}; } pantCh.c.send({type:'broadcast',event:'x',payload:{}}); }catch(e){} }
+const pantLink = v => location.origin+location.pathname.replace(/[^/]*$/,'')+'#pantalla='+(v==='caja'?'caja-'+miCaja():'barra')+(J().pant_code?'&k='+J().pant_code:'');
+const pantDonde = (v,no) => `<h3>¿Dónde la quieres ver?</h3><button class="btn" data-act="pantOpen" data-v="${v}" ${no?'disabled':''}>En una tele o un monitor</button><button class="btn" data-act="pantTab" data-v="${v}" ${no?'disabled':''}>En una tablet o un móvil</button><button class="btn sec" data-act="pantEste" data-v="${v}" ${no?'disabled':''}>En este mismo aparato</button>`;
 let pantHtml='';
 // Encoge la letra de las listas largas hasta que quepan enteras
 function ajustaPant(){ document.querySelectorAll('.pant .fit').forEach(e=>{ e.style.fontSize=''; let f=parseFloat(getComputedStyle(e).fontSize); while(f>11&&e.scrollHeight>e.clientHeight+1){ f-=1; e.style.fontSize=f+'px'; } }); }
 if(esPant) addEventListener('resize',()=>ajustaPant());
 function renderPant(){
   if(loading){ return; } const barra=PANT[0]==='barra';
-  if(!PRE()||!(inArea('caja')||(barra&&inArea('barra')))){ chrome(false); $('app').innerHTML=`<div class="card"><h2>Esta pantalla no se puede abrir</h2><p>${PRE()?'Entra con un usuario que esté en la barra o en la caja.':'Falta ejecutar en Supabase el archivo supabase.sql nuevo.'}</p><button class="btn sec" data-act="logout">Cambiar de usuario</button></div>`; return; }
+  if(!PKEY&&(!PRE()||!(inArea('caja')||(barra&&inArea('barra'))))){ chrome(false); $('app').innerHTML=`<div class="card"><h2>Esta pantalla no se puede abrir</h2><p>${PRE()?'Entra con un usuario que esté en la barra o en la caja.':'Falta ejecutar en Supabase el archivo supabase.sql nuevo.'}</p><button class="btn sec" data-act="logout">Cambiar de usuario</button></div>`; return; }
   if(!pantIni) iniciaPant(); despierta(); let h;
   if(barra){
     const st=Object.fromEntries(D.comandas.map(c=>[c.id,c.status]));
@@ -203,7 +225,7 @@ function renderPant(){
     else if(d&&window.qrcode){ const r=qrcode(0,'M'); r.addData(tkUrl(d)); r.make(); h=`<div class="pc"><div class="q">${r.createSvgTag({cellSize:6,margin:0,scalable:true})}</div><div class="t"><p>Tu pedido es el</p><b class="n">${d.num??'…'}</b><p class="tt">${d.vu?`Tu vuelta: ${eur(d.vu)}`:`Total: ${eur(d.total)}`}</p><h2>Escanea el QR con la cámara de tu móvil</h2><p>¿Sin cobertura? Hazle una foto.</p></div></div>`; }
     else { if(d) loadScript('lib/qrcode.js','qrcode').then(renderPant).catch(()=>{}); h=`<div class="pm"><h1>${esc(J().title)}</h1><div class="cc">${carta}</div></div>`; }
   }
-  if(!pantSolo) h+='<button class="btn sol full" data-act="pantFull">Pantalla completa</button>';
+  if(!pantSolo) h+='<button class="btn sol full" data-act="pantFull">Pantalla completa</button>'+(pantVuelta()?'<button class="btn sec sale" data-act="pantSale">Volver a la app</button>':'');
   if(offline||!navigator.onLine) h+='<div class="sinr">Sin conexión</div>';
   if(h!==pantHtml||!$('app').firstChild){ pantHtml=h; $('app').innerHTML=h; ajustaPant(); }
 }
@@ -235,12 +257,21 @@ Object.assign(A,{
   pick(e){ pick=null; pickSheet(find('tickets',e.dataset.id)); },
   pickN(e){ const t=find('tickets',pick.id), i=queda(t).find(x=>x.id===e.dataset.id); pick.n[i.id]=Math.max(0,Math.min(i.queda,pick.n[i.id]+Number(e.dataset.v))); pickSheet(t); },
   pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; pantFijo=false; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
+  async pantTab(e){
+    const v=e.dataset.v; try{ await loadScript('lib/qrcode.js','qrcode'); }catch(x){ return toast('📴 No se ha podido cargar el QR'); }
+    sheet(`<h2>${v==='caja'?'Pantalla de la caja '+miCaja():'Pantalla de la barra'}</h2><div class="qr" id="qrPant"></div><ol class="pasos"><li>Escanea este QR con la cámara de la tablet o del móvil.</li><li>Allí, pulsa <b>Pantalla completa</b>.</li></ol><p class="hint">${J().pant_code?'No hace falta usuario. ':'Pedirá entrar con un usuario del equipo. '}Los dos aparatos necesitan internet, pero no tienen que estar en la misma wifi. No le enseñes este QR al público.</p><button class="btn sec" data-act="pantEnv" data-v="${v}">Enviar el enlace</button>${isAdmin()&&J().pant_code?'<button class="btn sec" data-act="pantNueva" data-v="'+v+'">Anular los enlaces de antes</button>':''}<button class="btn" data-act="closeSheet">Hecho</button>`);
+    const c=qrcode(0,'M'); c.addData(pantLink(v)); c.make(); $('qrPant').innerHTML=c.createSvgTag({cellSize:6,margin:0,scalable:true});
+  },
+  pantEnv(e){ share({title:'Pantalla',url:pantLink(e.dataset.v)}); },
+  pantNueva(e){ if(!confirm('Las tablets y móviles que estén de pantalla dejarán de funcionar hasta que escaneen el QR nuevo. ¿Seguir?')) return; setJ({pant_code:newToken()}); A.pantTab(e); },
+  pantEste(e){ try{ sessionStorage.setItem('jor-vuelta','1'); }catch(x){} location.hash=pantLink(e.dataset.v).split('#')[1]; location.reload(); },
+  pantSale(){ try{ sessionStorage.removeItem('jor-vuelta'); history.replaceState(null,'',location.pathname); }catch(x){} location.reload(); },
   sigCli(){ pantFijo=false; sheet(''); render(); },
   async pantFull(){ pitar(); const e=document.documentElement; pantSolo=true; if(e.requestFullscreen) try{ await e.requestFullscreen(); }catch(x){ pantSolo=false; } renderPant(); },
   pantTele(){ if(!pantW||pantW.closed) return toast('La ventana de la tele se ha cerrado. Ábrela otra vez'); try{ pantW.postMessage({full:1},{targetOrigin:location.origin==='null'?'*':location.origin,delegate:'fullscreen'}); sheet(''); }catch(x){ toast('Pulsa «Pantalla completa» en la propia tele'); } },
   pantOtra(){ proyecta(pantQ); }, pantAqui(){ sheet(''); abrePant(pantQ); },
-  pantBar(){ sheet(`<h2>Pantalla para el público</h2><p>Enseña los números: recibidos, en preparación y entregados. No sale lo que ha pedido cada uno.</p><button class="btn" data-act="pantOpen" data-v="barra">Proyectar en la tele</button><details style="margin-top:14px"><summary>Cómo conectar la tele</summary>${comoTele}<p class="hint">En una tablet aparte, entra con un usuario de la barra y ábrela desde aquí.</p></details>`); },
-  pantAsk(){ const c=miCaja(); sheet(`<h2>Pantalla del cliente</h2><p>El cliente ve la carta y lo que va pidiendo, luego lo que entrega y la vuelta, y al final el QR con su número.</p><label>¿Qué caja es esta?</label><div class="seg">${[1,2,3].map(n=>`<button data-act="pantCajaN" data-v="${n}" class="${c===n?'on':''}">Caja ${n}</button>`).join('')}</div><button class="btn" data-act="pantOpen" data-v="caja" ${c?'':'disabled'}>Proyectar en la tele</button>${c?'<button class="btn sec" data-act="pantCajaN" data-v="0">Dejar de usar la pantalla aquí</button>':''}<details style="margin-top:14px"><summary>Cómo conectar la tele</summary>${comoTele}<p class="hint">Si la pantalla es una tablet aparte, elige en las dos el mismo número de caja y ábrela en la tablet.</p></details>`); },
+  pantBar(){ sheet(`<h2>Pantalla para el público</h2><p>Enseña los números: recibidos, en preparación y entregados. No sale lo que ha pedido cada uno.</p>${pantDonde('barra')}`); },
+  pantAsk(){ const c=miCaja(); sheet(`<h2>Pantalla del cliente</h2><p>El cliente ve la carta y lo que va pidiendo, luego lo que entrega y la vuelta, y al final el QR con su número.</p><label>¿Qué caja es esta?</label><div class="seg">${[1,2,3].map(n=>`<button data-act="pantCajaN" data-v="${n}" class="${c===n?'on':''}">Caja ${n}</button>`).join('')}</div>${pantDonde('caja',!c)}${c?'<button class="btn sec" data-act="pantCajaN" data-v="0">Dejar de usar la pantalla aquí</button>':''}`); },
   pantCajaN(e){ ls('jor-caja',e.dataset.v); A.pantAsk(); },
   pantOpen(e){ const v=e.dataset.v; sheet(''); return proyecta(v==='caja'?'caja-'+miCaja():'barra'); },
   tkQr(e){ ticketQr(find('tickets',e.dataset.id)); },

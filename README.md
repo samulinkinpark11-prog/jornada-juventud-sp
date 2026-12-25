@@ -28,6 +28,7 @@ Parte de la app del coro: mismo registro con aprobación, QR de llegada y salida
 - Cada recogida es una fila de `comandas`. La función `crear_comanda` bloquea el ticket y no deja pedir más de lo pagado.
 - Estados: recibido → en preparación → (avisado, opcional) → entregado, que se marca con «Listo» cuando se lo llevan.
 - Pantallas para el público: `#pantalla=barra` y `#pantalla=caja-1`. En el mismo PC se hablan por BroadcastChannel; en otro aparato, por `caja_pantalla` y `comandas`.
+- Pantalla en tablet o móvil: `#pantalla=caja-1&k=CLAVE`, sin usuario. Lee `pantalla_ver` y la caja la avisa por Realtime broadcast.
 - «Agotado»: cualquiera de la barra lo marca (`marcar_agotado`) y deja de venderse en la caja y de salir en el menú. Lo ya pagado se puede seguir recogiendo.
 - La caja puede cambiar un ticket ya cobrado (`editar_ticket`): lo entregado no se toca, lo pendiente se corrige también en la barra y cada cambio queda en `tickets.cambios`.
 - Los números vuelven al 1 en Gestión → Datos y ajustes → Borrar datos de prueba → Tickets y pedidos.

@@ -18,7 +18,7 @@ document.addEventListener('change',e=>{ if(e.target.dataset.ch==='pubReal') $('p
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&me&&me.status==='approved') reload(); });
 window.addEventListener('online',()=>flush()); window.addEventListener('offline',()=>{ offline=true; netBanner(); });
 setInterval(()=>{ if(outbox.length) flush(); },20000);
-const link = h => { if(!h) return; pendingLink=h; if(/^#(apuntarse|recuperar)/.test(h)) boot(); else if(!loading) deepLink(); };
+const link = h => { if(!h||h.startsWith('#pantalla=')) return; pendingLink=h; if(/^#(apuntarse|recuperar)/.test(h)) boot(); else if(!loading) deepLink(); };
 window.addEventListener('hashchange',()=>link(location.hash));
 if('serviceWorker' in navigator&&!window.DEMO){
   navigator.serviceWorker.addEventListener('message',e=>{ if(e.data) link(e.data.deepLink); });

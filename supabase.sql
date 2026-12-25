@@ -193,6 +193,7 @@ create table if not exists public.caja_pantalla (
   data jsonb,
   at timestamptz not null default now()
 );
+alter table public.jornada add column if not exists pant_code text not null default public.nuevo_token();   -- clave de las pantallas en tablet o móvil, sin usuario
 alter table public.comandas add column if not exists editada_at timestamptz;
 alter table public.tickets add column if not exists cambios jsonb not null default '[]';   -- [{op,at,by,dif,antes}]
 create index if not exists comandas_ticket on public.comandas(ticket_id);
@@ -403,6 +404,18 @@ begin
   values (p_id, p_ticket, t.num, its, p_source, p_status, case when p_status = 'entregada' then now() end, case when p_status = 'entregada' then now() end);
   return p_id;
 end $$;
+-- Lo que enseña una tablet o un móvil puesto de pantalla (sin usuario): p_caja = nº de caja, o nada para la barra
+create or replace function public.pantalla_ver(p_clave text, p_caja int default null) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when p_caja is null then jsonb_build_object('title', j.title, 'comandas',
+      (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'num', c.num, 'status', c.status, 'created_at', c.created_at, 'prep_at', c.prep_at, 'ready_at', c.ready_at) order by c.created_at), '[]'::jsonb)
+       from comandas c where c.status in ('nueva','preparando','lista') or (c.status = 'entregada' and c.done_at > now() - interval '2 minutes')))
+    else jsonb_build_object('title', j.title, 'at', p.at, 'data', p.data, 'products',
+      (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'name', x.name, 'cat', x.cat, 'price_cents', x.price_cents, 'sort', x.sort, 'active', true) order by x.sort), '[]'::jsonb)
+       from products x where x.active and x.price_cents > 0 and not x.agotado)) end
+  from jornada j left join caja_pantalla p on p.caja = p_caja
+  where j.id = 1 and j.pant_code = p_clave;
+$$;
 -- Lo que ve el cliente con su QR (sin usuario y sin datos personales)
 create or replace function public.ticket_ver(p_token text) returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -632,7 +645,7 @@ grant usage, select on all sequences in schema public to authenticated;
 revoke execute on all functions in schema public from public, anon;
 grant execute on all functions in schema public to authenticated, service_role;
 revoke execute on function public.crear_comanda(uuid, jsonb, uuid, text, text) from authenticated;
-grant execute on function public.ticket_ver(text), public.pedir(text, text, jsonb, uuid) to anon;
+grant execute on function public.pantalla_ver(text, int), public.ticket_ver(text), public.pedir(text, text, jsonb, uuid) to anon;
 grant execute on function public.jornada_publica(), public.apuntarse(jsonb), public.username_available(text) to anon;
 grant all on all tables in schema public to service_role;
 grant all on all sequences in schema public to service_role;
