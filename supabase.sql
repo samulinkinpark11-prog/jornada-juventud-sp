@@ -515,12 +515,15 @@ begin
     its := its || jsonb_build_object('id', e.id, 'name', p.name, 'n', e.n, 'c', p.price_cents);
     mas := mas || jsonb_build_object('id', e.id, 'name', p.name, 'n', e.n);
   end loop;
-  -- si lo que se quita ya estaba pedido en la barra, lo que lo sustituye entra en ese mismo pedido
+  -- lo que se añade entra en el pedido que ya esté en la barra, si aún no se ha entregado
+  if tocada is null and jsonb_array_length(mas) > 0 then
+    select id into tocada from comandas where ticket_id = p_id and status in ('nueva','preparando','lista') order by created_at desc limit 1;
+  end if;
   if tocada is not null and jsonb_array_length(mas) > 0 then
     select items into cits from comandas where id = tocada;
     select jsonb_agg(jsonb_build_object('id', s.id, 'name', s.name, 'n', s.n)) into cits
       from (select y->>'id' id, max(y->>'name') name, sum((y->>'n')::int) n from jsonb_array_elements(cits || mas) y group by 1 order by min(y->>'name')) s;
-    update comandas set items = cits, status = case when status = 'lista' then 'preparando' else status end, ready_at = null where id = tocada;
+    update comandas set items = cits, status = case when status = 'lista' then 'preparando' else status end, ready_at = null, editada_at = now() where id = tocada;
   end if;
   update comandas set status = 'devuelta' where ticket_id = p_id and items = '[]'::jsonb;
   select coalesce(sum((x->>'n')::int * (x->>'c')::int), 0) into total from jsonb_array_elements(its) x;

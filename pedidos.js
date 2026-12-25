@@ -67,25 +67,20 @@ async function ticketQr(t,vu=0){
 }
 
 /* ---------- barra ---------- */
-let pick=null;
 function pickSheet(t){
   if(t.voided) return sheet(`<div style="text-align:center"><div class="nped">${t.num||''}</div><h2 class="neg">Ticket anulado</h2><p>No se le puede servir nada.</p></div>`);
   const q=queda(t), cs=comDe(t.id), act=cs.filter(c=>c.status!=='entregada');
   if(!porPedir(t)) return sheet(`<div style="text-align:center"><div class="nped">${t.num||''}</div><h2 class="${act.length?'':'neg'}">${act.length?'Ya está todo pedido':'Ya entregado'}</h2></div>${cs.map(c=>`<div class="li"><span class="g">${lista(c.items)}<br><span class="det">${{nueva:'Recibido, sin empezar',preparando:'En preparación',lista:'Avisado para recoger',entregada:'Entregado a las '+hora(c.done_at||c.created_at)}[c.status]}</span></span>${c.status!=='entregada'?`<button class="ic ll" data-act="com" data-id="${c.id}" data-v="entregada">Listo</button>`:''}</div>`).join('')}`);
-  if(!pick||pick.id!==t.id) pick={id:t.id,n:Object.fromEntries(q.map(i=>[i.id,Math.max(0,i.queda)]))};
-  const tot=Object.values(pick.n).reduce((a,b)=>a+b,0), luego=porPedir(t)-tot;
   sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped">${t.num||'…'}</div></div>
-    <p class="muted" style="margin:0 0 4px">¿Lo quiere todo? Quita lo que deje para más tarde.</p>
-    ${q.filter(i=>i.queda>0).map(i=>`<div class="li"><span class="g"><b>${esc(i.name)}</b><br><span class="det">${i.queda<i.n?`Quedan ${i.queda} de ${i.n}`:`Pagó ${i.n}`}</span></span><button class="ic" data-act="pickN" data-id="${i.id}" data-v="-1" aria-label="Quitar uno">−</button><b style="min-width:26px;text-align:center;font-size:20px">${pick.n[i.id]}</b><button class="ic" data-act="pickN" data-id="${i.id}" data-v="1" aria-label="Añadir uno">＋</button></div>`).join('')}
-    ${luego?`<p class="hint">Deja ${plural(luego,'cosa')} para más tarde. Su QR le sigue valiendo.</p>`:''}
-    <button class="btn" data-act="pickOk" ${tot?'':'disabled'}>Mandar a preparar</button><button class="btn sec" data-act="pickOk" data-ya="1" ${tot?'':'disabled'}>Se lo doy ahora mismo</button>`);
+    ${q.filter(i=>i.queda>0).map(i=>`<div class="li"><span class="g"><b>${esc(i.name)}</b></span><b style="font-size:20px">${i.queda}</b></div>`).join('')}
+    <button class="btn" data-act="pickOk" data-id="${t.id}">Mandar a preparar</button><button class="btn sec" data-act="pickOk" data-id="${t.id}" data-ya="1">Se lo doy ahora mismo</button><p class="hint">Va el pedido entero. Si hay algo agotado o equivocado, se cambia en la caja con su número.</p>`);
 }
 async function abrirTicket(f,que){
   let t=D.tickets.find(f);
   if(!t){ try{ await loadT('tickets'); await loadCom(); t=D.tickets.find(f); }catch(e){} } else await loadCom();
   if(!t) return sheet(`<h2>No encuentro ese pedido</h2><p>${que}</p>${navigator.onLine?'':'<p class="hint">Este móvil está sin cobertura y puede que aún no lo conozca.</p>'}<button class="btn" data-act="barScan">Escanear otra vez</button>`);
   if(tab==='gestion'&&sub==='caja') return A.ticket({dataset:{id:t.id}});
-  pick=null; pickSheet(t);
+  pickSheet(t);
 }
 
 /* ---------- cambiar un ticket ya cobrado ---------- */
@@ -240,8 +235,8 @@ async function barQrCanvas(){
 
 Object.assign(A,{
   com(e){ sheet(''); estadoComanda(e.dataset.id,e.dataset.v); },
-  comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Listo, ya se lo ha llevado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Devolver al ticket</button><p class="hint">Si lo devuelves, sale de la lista y el cliente podrá pedirlo más tarde. Si no queda algo de lo que lleva, mándalo a la caja con su número: allí se lo cambian o le devuelven el dinero.</p>`); },
-  comBack(e){ if(confirm('¿Quitarlo de la lista y devolverlo a su ticket?')) A.com({dataset:{id:e.dataset.id,v:'devuelta'}}); },
+  comOp(e){ const c=find('comandas',e.dataset.id); sheet(`<div style="text-align:center"><div class="nped">${c.num??'…'}</div><p>${lista(c.items)}</p></div><button class="btn" data-act="com" data-id="${c.id}" data-v="entregada">Listo, ya se lo ha llevado</button><button class="btn danger" data-act="comBack" data-id="${c.id}">Quitar de la barra</button><p class="hint">Solo si ha entrado por error: para pedirlo otra vez tendrá que volver a escanear el QR de la barra. Si no queda algo de lo que lleva, mándalo a la caja con su número: allí se lo cambian o le devuelven el dinero.</p>`); },
+  comBack(e){ if(confirm('¿Quitar este pedido de la barra? El cliente tendrá que volver a pedirlo.')) A.com({dataset:{id:e.dataset.id,v:'devuelta'}}); },
   async tkEdit(e){ const id=e.dataset.id; e.disabled=true; try{ await loadT('tickets'); await loadCom(); }catch(x){ return toast('📴 Para cambiar un ticket hace falta conexión'); } const t=find('tickets',id); if(!t||t.voided) return A.closeSheet(); edt={id,op:newId(),total:t.total_cents,base:t.items.map(i=>({id:i.id,n:i.n})),n:Object.fromEntries(t.items.map(i=>[i.id,i.n]))}; edtSheet(); },
   edtN(e){ const t=find('tickets',edt.id), id=e.dataset.id; edt.n[id]=Math.min(99,Math.max(entregado(t,id),edt.n[id]+Number(e.dataset.v))); edtSheet(); },
   async edtOk(e){
@@ -250,13 +245,12 @@ Object.assign(A,{
     catch(err){ if($('edtOk')) $('edtOk').disabled=false; return toast(isNetErr(err)?'📴 Sin conexión. Pulsa otra vez cuando vuelva: no se cobrará ni devolverá dos veces':err.message); }
     try{ await loadT('tickets'); await loadCom(); saveCache(); }catch(err){}
     render(); const por=t.pay==='bizum'?' por Bizum, que es como pagó':' en efectivo';
-    sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped">${t.num}</div><h2>${nada?'Ticket anulado':'Pedido cambiado'}</h2>${d<0?`<p style="font-size:20px;margin:8px 0">Devuélvele <b style="font-size:30px">${eur(-d)}</b>${por}.</p>`:d>0?`<p>Has cobrado ${eur(d)} más.</p>`:'<p>No hay diferencia de dinero.</p>'}${nada?'':`<p class="hint">${enBar?'La barra ya ve el pedido corregido. ':''}Su número y su QR siguen siendo los mismos.</p>`}</div>${nada?'':`<button class="btn sec" data-act="tkQr" data-id="${t.id}">Enseñar su QR</button>`}<button class="btn" data-act="closeSheet">Hecho</button>`);
+    sheet(`<div style="text-align:center"><div class="det" style="font-size:16px">Pedido</div><div class="nped">${t.num}</div><h2>${nada?'Ticket anulado':'Pedido cambiado'}</h2>${d<0?`<p style="font-size:20px;margin:8px 0">Devuélvele <b style="font-size:30px">${eur(-d)}</b>${por}.</p>`:d>0?`<p>Has cobrado ${eur(d)} más.</p>`:'<p>No hay diferencia de dinero.</p>'}${nada?'':`<p class="hint">${enBar?'La barra ya ve el pedido corregido. ':''}Su número y su QR siguen siendo los mismos.</p>`}</div>${!nada&&porPedir(find('tickets',t.id)||t)&&comDe(t.id).length?`<button class="btn sol" data-act="pick" data-id="${t.id}">Mandar lo nuevo a la barra</button>`:''}${nada?'':`<button class="btn sec" data-act="tkQr" data-id="${t.id}">Enseñar su QR</button>`}<button class="btn" data-act="closeSheet">Hecho</button>`);
   },
   barScan(){ scanTicket(); }, agotaVer(){ agotaSheet(); },
   agotar(e){ const p=find('products',e.dataset.id); if(!p) return; p.agotado=!p.agotado; const env=write({kind:'rpc',table:'products',fn:'marcar_agotado',args:{p_id:p.id,p_agotado:p.agotado}}); render(); agotaSheet(); toast(p.agotado?p.name+': agotado, ya no se vende':p.name+' vuelve a la venta'); return env; },
-  pick(e){ pick=null; pickSheet(find('tickets',e.dataset.id)); },
-  pickN(e){ const t=find('tickets',pick.id), i=queda(t).find(x=>x.id===e.dataset.id); pick.n[i.id]=Math.max(0,Math.min(i.queda,pick.n[i.id]+Number(e.dataset.v))); pickSheet(t); },
-  pickOk(e){ const t=find('tickets',pick.id), its=t.items.filter(i=>pick.n[i.id]>0).map(i=>({id:i.id,name:i.name,n:pick.n[i.id]})), ya=!!e.dataset.ya; pick=null; pantFijo=false; sheet(''); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
+  pick(e){ pickSheet(find('tickets',e.dataset.id)); },
+  pickOk(e){ const t=find('tickets',e.dataset.id), its=queda(t).filter(i=>i.queda>0).map(i=>({id:i.id,name:i.name,n:i.queda})), ya=!!e.dataset.ya; pantFijo=false; sheet(''); if(!its.length) return toast('Ya está todo pedido'); crearComanda(t,its,ya); render(); toast(ya?`Pedido ${t.num||''} entregado`:`Pedido ${t.num||''} enviado a preparar`); },
   async pantTab(e){
     const v=e.dataset.v; try{ await loadScript('lib/qrcode.js','qrcode'); }catch(x){ return toast('📴 No se ha podido cargar el QR'); }
     sheet(`<h2>${v==='caja'?'Pantalla de la caja '+miCaja():'Pantalla de la barra'}</h2><div class="qr" id="qrPant"></div><ol class="pasos"><li>Escanea este QR con la cámara de la tablet o del móvil.</li><li>Allí, pulsa <b>Pantalla completa</b>.</li></ol><p class="hint">${J().pant_code?'No hace falta usuario. ':'Pedirá entrar con un usuario del equipo. '}Los dos aparatos necesitan internet, pero no tienen que estar en la misma wifi. No le enseñes este QR al público.</p><button class="btn sec" data-act="pantEnv" data-v="${v}">Enviar el enlace</button>${isAdmin()&&J().pant_code?'<button class="btn sec" data-act="pantNueva" data-v="'+v+'">Anular los enlaces de antes</button>':''}<button class="btn" data-act="closeSheet">Hecho</button>`);

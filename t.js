@@ -4,7 +4,7 @@ const CFG=window.JORNADA_CONFIG, $=id=>document.getElementById(id), m=$('m');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const get=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }, set=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,()=>(Math.random()*16|0).toString(16));
-let tok=null, d=null, sel={}, bar=null, off=false, cam=null, raf=null, pend=null, msg='', prevListo=null, timer=null;
+let tok=null, d=null, bar=null, auto=false, off=false, cam=null, raf=null, pend=null, msg='', prevListo=null, timer=null;
 
 async function rpc(fn,body){
   const c=new AbortController(), t=setTimeout(()=>c.abort(),12000);
@@ -21,8 +21,8 @@ const mis=()=>(get('jor-tks')||[]).filter(t=>Date.now()-t.at<864e5*2);
 
 function abrir(h){
   const b=h.match(/^#b=([A-Z0-9]+)$/), t=h.match(/^#([A-HJ-NP-Z2-9]{12})$/); parar(); msg='';
-  if(b){ bar={c:b[1],at:Date.now()}; const l=mis(); if(!tok){ const con=l.filter(x=>x.q!==0); tok=((con.length?con:l).slice(-1)[0]||{}).tok||null; } if(!tok) return sinTicket(); }
-  else if(t){ if(tok!==t[1]){ tok=t[1]; sel={}; d=null; prevListo=null; } } else if(!tok){ tok=(mis().slice(-1)[0]||{}).tok||null; if(!tok) return sinTicket(); }
+  if(b){ bar={c:b[1],at:Date.now()}; const l=mis(), con=l.filter(x=>x.q!==0); auto=con.length<=1; if(!tok){ tok=((con.length?con:l).slice(-1)[0]||{}).tok||null; } if(!tok) return sinTicket(); }
+  else if(t){ if(tok!==t[1]){ tok=t[1]; d=null; prevListo=null; } } else if(!tok){ tok=(mis().slice(-1)[0]||{}).tok||null; if(!tok) return sinTicket(); }
   try{ history.replaceState(null,'','#'+tok); }catch(e){}
   d=d||get('jor-tk-'+tok); if(d) pinta(); cargar(true);
 }
@@ -32,8 +32,8 @@ async function cargar(prim){
     const r=await rpc('ticket_ver',{p_token:tok}); off=false;
     if(!r){ if(prim) m.innerHTML='<div class="card" style="margin-top:14px"><h2>Todavía no encontramos este pedido</h2><p>Si acabas de pagar, puede que la caja se haya quedado sin cobertura un momento. Espera un poco o enseña este QR en la barra.</p><div class="qr" id="q"></div><button class="b" data-a="re">Volver a mirar</button></div>'; qr(); return; }
     d=r; set('jor-tk-'+tok,d); const l=mis().filter(t=>t.tok!==tok); l.push({tok,num:d.num,at:Date.now(),q:quedan()}); set('jor-tks',l);
-    Object.keys(sel).forEach(k=>{ const i=d.items.find(x=>x.id===k); sel[k]=Math.min(sel[k],i?i.queda:0); });
     const li=d.comandas.filter(c=>c.status==='lista').length; if(prevListo!==null&&li>prevListo&&navigator.vibrate) navigator.vibrate([200,100,200]); prevListo=li;
+    if(prim&&auto&&bar&&quedan()){ auto=false; autoImagen(); return enviar(); }
     if(!cam) pinta(); if(prim) autoImagen();
   }catch(e){ off=true; if(d){ if(!cam) pinta(); } else { m.innerHTML='<div class="card av" style="margin-top:14px"><h2>No hay cobertura</h2><p>No pasa nada: <b>enseña este QR en la barra</b> y te lo hacen ellos.</p></div><div class="card"><div class="qr" id="q"></div><button class="b" data-a="re">Volver a probar</button></div>'; qr(); } }
   finally{ clearTimeout(timer); const act=d&&d.comandas.some(c=>c.status!=='entregada'); timer=setTimeout(()=>{ if(document.visibilityState==='visible') cargar(); },act?7000:45000); }
@@ -42,14 +42,13 @@ async function qr(){ const e=$('q'); if(!e||e.innerHTML) return; try{ await scri
 
 function pinta(){
   const q=d.items.filter(i=>i.queda>0), act=d.comandas.filter(c=>c.status!=='entregada').sort((a,b)=>(a.status!=='lista')-(b.status!=='lista')), hechas=d.comandas.filter(c=>c.status==='entregada');
-  q.forEach(i=>{ if(sel[i.id]===undefined) sel[i.id]=i.queda; }); const tot=q.reduce((s,i)=>s+(sel[i.id]||0),0), luego=quedan()-tot;
   const barOk=bar&&Date.now()-bar.at<600000;
   m.innerHTML=`<div class="top"><div class="p">Tu número de pedido</div><div class="n">${d.num}</div></div>
     ${msg?`<div class="card av" role="alert"><b>${esc(msg)}</b></div>`:''}${off?'<div class="card av"><b>Sin cobertura.</b> Enseña tu QR en la barra y te lo hacen ellos.</div>':''}
     ${d.voided?'<div class="card av"><h2>Este ticket está anulado</h2><p>Si es un error, pregunta en la caja.</p></div>':''}
     ${act.map(c=>c.status==='lista'?`<div class="card listo" role="status"><h2>¡Tu pedido está listo!</h2><p>Recógelo en la barra y di tu número, el <b>${d.num}</b>.</p><p>${lista(c.items)}</p></div>`:`<div class="card" role="status"><h2>${c.status==='preparando'?'En preparación':'Pedido recibido'}</h2><p>${lista(c.items)}</p><p class="s">${c.status==='preparando'?`Estate atento: te avisarán por el número ${d.num}.`:`Ya lo tienen en la barra. Tu número es el ${d.num}.`}</p></div>`).join('')}
-    ${q.length&&!d.voided?`<div class="card"><h2>¿Qué quieres ahora?</h2><p class="s">Lo que quites se queda guardado para más tarde.</p>${q.map(i=>`<div class="li"><span class="g"><b>${esc(i.name)}</b><br><span class="s">${i.queda<i.n?`Te quedan ${i.queda} de ${i.n}`:`Has pagado ${i.n}`}</span></span><button class="m" data-a="n" data-i="${esc(i.id)}" data-v="-1" aria-label="Quitar uno">−</button><b class="c">${sel[i.id]}</b><button class="m" data-a="n" data-i="${esc(i.id)}" data-v="1" aria-label="Añadir uno">+</button></div>`).join('')}
-      ${luego?`<p class="s" style="margin-top:8px">Guardas ${luego} para más tarde.</p>`:''}<button class="b" data-a="${barOk?'env':'cam'}" ${tot?'':'disabled'}>${barOk?'Enviar a la barra':'Pedir en la barra'}</button><p class="s" style="margin:8px 0 0">${barOk?'Ya has escaneado el QR de la barra.':'Cuando estés en la barra: se abre la cámara y apuntas a su QR.'}</p></div>`:''}
+    ${q.length&&!d.voided?`<div class="card"><h2>${d.comandas.length?'Te falta por pedir':'Tu pedido'}</h2>${q.map(i=>`<div class="li"><span class="g"><b>${esc(i.name)}</b></span><b class="c">${i.queda}</b></div>`).join('')}
+      <button class="b" data-a="${barOk?'env':'cam'}">${barOk?'Enviar a la barra':'Pedir en la barra'}</button><p class="s" style="margin:8px 0 0">${barOk?'Ya has escaneado el QR de la barra.':'Púlsalo cuando estés en la barra: se abre la cámara y apuntas a su QR.'} Te lo preparan todo de una vez.</p></div>`:''}
     ${!q.length&&!act.length&&!d.voided?'<div class="card"><h2>Ya lo has recogido todo</h2><p>¡Que aproveche! Si quieres algo más, pasa por la caja.</p></div>':''}
     ${quedan()||act.length?`<div class="card" style="text-align:center"><h2>Tu QR</h2><p class="s">Si te quedas sin cobertura o sin internet, enséñalo en la barra.</p><div class="qr" id="q"></div><button class="b y" data-a="img">Guardar imagen</button></div>`:''}
     ${hechas.length?`<div class="card"><h2>Ya recogido</h2>${hechas.map(c=>`<p>${lista(c.items)}</p>`).join('')}</div>`:''}
@@ -71,10 +70,10 @@ async function camara(){
   loop();
 }
 async function enviar(){
-  const items=d.items.filter(i=>i.queda>0&&sel[i.id]>0).map(i=>({id:i.id,n:sel[i.id]})), k=JSON.stringify(items);
+  const items=d.items.filter(i=>i.queda>0).map(i=>({id:i.id,n:i.queda})), k=JSON.stringify(items);
   if(!pend||pend.k!==k) pend={k,id:uuid()};                       // si se reintenta, es la misma comanda y no se duplica
   m.innerHTML='<div class="card" style="margin-top:14px"><h2>Enviando tu pedido…</h2></div>'; msg='';
-  try{ await rpc('pedir',{p_token:tok,p_bar:bar.c,p_items:items,p_id:pend.id}); pend=null; bar=null; sel={}; off=false; }
+  try{ await rpc('pedir',{p_token:tok,p_bar:bar.c,p_items:items,p_id:pend.id}); pend=null; bar=null; off=false; }
   catch(e){ if(e.srv){ pend=null; if(/QR de la barra/.test(e.message)) bar=null; msg=e.message; } else { off=true; msg='No se ha podido enviar. Prueba otra vez o enseña tu QR en la barra.'; } }
   const keep=off; await cargar(); if(keep&&d){ pinta(); } scrollTo(0,0);
 }
@@ -96,8 +95,7 @@ async function guardar(){
   catch(e){ msg='No se ha podido crear la imagen. Haz una captura de pantalla de tu QR.'; pinta(); }
 }
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(!b) return; const a=b.dataset.a;
-  if(a==='n'){ const i=d.items.find(x=>x.id===b.dataset.i); sel[i.id]=Math.max(0,Math.min(i.queda,sel[i.id]+Number(b.dataset.v))); const y=scrollY; pinta(); scrollTo(0,y); }
-  else if(a==='cam') camara(); else if(a==='env') enviar(); else if(a==='vol'){ parar(); pinta(); } else if(a==='img') guardar(); else if(a==='re') cargar(true); else if(a==='otro') abrir('#'+b.dataset.v); });
+  if(a==='cam') camara(); else if(a==='env') enviar(); else if(a==='vol'){ parar(); pinta(); } else if(a==='img') guardar(); else if(a==='re') cargar(true); else if(a==='otro') abrir('#'+b.dataset.v); });
 addEventListener('hashchange',()=>abrir(location.hash)); document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&tok&&!cam) cargar(); else if(document.visibilityState!=='visible'&&cam){ parar(); pinta(); } });
 abrir(location.hash);
 })();
