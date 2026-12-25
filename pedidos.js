@@ -182,7 +182,7 @@ Object.assign(A,{
   async barQrSave(){ const c=await barQrCanvas(); c.toBlob(async b=>{ const f=new File([b],'qr-de-la-barra.png',{type:'image/png'}); if(navigator.canShare&&navigator.canShare({files:[f]})){ try{ await navigator.share({files:[f]}); }catch(x){} return; } const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=f.name; a.click(); }); }
 });
 // Escribir el número y pulsar Intro. También sirve para un lector de QR por USB, que «teclea» el código.
-document.addEventListener('keydown',e=>{ if(e.key!=='Enter'||e.target.id!=='barN') return; const v=e.target.value.trim().toUpperCase(), m=v.match(/([A-HJ-NP-Z2-9]{12})$/); e.target.value=''; e.target.blur(); if(!v) return;
+document.addEventListener('keydown',e=>{ if(e.key==='Enter'&&e.target.id==='posG'){ e.preventDefault(); return $('payOk').disabled?toast('Apunta cuánto te dan'):$('payOk').click(); } if(e.key!=='Enter'||e.target.id!=='barN') return; const v=e.target.value.trim().toUpperCase(), m=v.match(/([A-HJ-NP-Z2-9]{12})$/); e.target.value=''; e.target.blur(); if(!v) return;
   if(m) return abrirTicket(t=>t.token===m[1],'Puede ser un QR de otra cosa.'); if(/^\d+$/.test(v)) return abrirTicket(t=>Number(t.num)===Number(v),`No hay ningún pedido con el número ${esc(v)}.`); toast('Escribe solo el número'); });
 setInterval(()=>{ if(me&&(enBarra()||PANT[0]==='barra')&&document.visibilityState==='visible'){ despierta(); refCom(); } },esPant?8000:15000);
 // La caja y su pantalla repasan la carta cada poco, por si se pierde un aviso de «Agotado»

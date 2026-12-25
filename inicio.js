@@ -12,7 +12,7 @@ document.addEventListener('keydown',e=>{
   if((e.key==='Enter'||e.key===' ')&&e.target.matches('g[data-act]')){ e.preventDefault(); A[e.target.dataset.act](e.target); }
   if(e.key==='Enter'&&e.target.id==='aPass'&&authMode==='login') A.login(document.querySelector('[data-act=login]'));
 });
-document.addEventListener('input',e=>{ if(e.target.dataset.in==='given'){ given=e.target.value; $('posV').innerHTML=vuelta(toCents(given),cartTotal()); } if($('drawP')) drawPrev(); });
+document.addEventListener('input',e=>{ if(e.target.dataset.in==='given'){ given=e.target.value; payUI(); } if($('drawP')) drawPrev(); });
 document.addEventListener('change',e=>{ if(e.target.dataset.ch==='pubReal') $('pubR').hidden=e.target.value!=='*'; });
 document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible'&&me&&me.status==='approved') reload(); });
 window.addEventListener('online',()=>flush()); window.addEventListener('offline',()=>{ offline=true; netBanner(); });

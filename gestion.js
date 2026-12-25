@@ -91,17 +91,29 @@ async function fichar(k,code){
 }
 
 /* ---------- caja de tickets ---------- */
-let cart={}, given='', posCat='comida';
+let cart={}, given='', posCat='comida', payM='efectivo', payTot=0;
 const cartTotal = () => Object.entries(cart).reduce((t,[id,n])=>t+n*((find('products',id)||{}).price_cents||0),0);
-const vuelta = (g,t) => !g?'–':g<t?`<span class="neg" style="font-size:17px">Faltan ${eur(t-g)}</span>`:eur(g-t);
+// Ventana de cobro: no deja generar el pedido en efectivo hasta apuntar lo que dan
+function paySheet(){
+  const tot=payTot=cartTotal(); if(!tot) return sheet('');
+  const ef=payM==='efectivo', bil=[500,1000,2000,5000].filter(b=>b>tot).slice(0,3);
+  sheet(`<h2>Cobrar</h2><div class="ptot"><span>Total</span><b id="payTot">${eur(tot)}</b></div>
+    <div class="seg">${[['efectivo','Efectivo'],['bizum','Bizum']].map(([k,l])=>`<button data-act="payM" data-v="${k}" class="${payM===k?'on':''}">${l}</button>`).join('')}</div>
+    ${ef?`<label for="posG">Me dan (€)</label><input id="posG" data-in="given" inputmode="decimal" autocomplete="off" value="${esc(given)}" placeholder="0,00">
+    <div class="bil"><button data-act="payN" data-v="${tot}">Justo</button>${bil.map(b=>`<button data-act="payN" data-v="${b}">${b/100} €</button>`).join('')}</div>
+    <div class="ptot vu" role="status"><span id="posL">Vuelta</span><b id="posV">–</b></div>`:'<p style="margin:14px 0">Comprueba que el Bizum ha llegado antes de seguir.</p>'}
+    <button class="btn sol" id="payOk" data-act="cobrar" data-v="${payM}">${PED()?'Pagado: generar QR del pedido':'Pagado'}</button>
+    <button class="btn sec" data-act="closeSheet">Volver al pedido</button><button class="btn danger" data-act="payX">Anular pedido</button>`);
+  payUI(); if(ef&&matchMedia('(pointer:fine)').matches) $('posG').focus();
+}
+function payUI(){ const v=$('posV'); if(!v) return; const g=toCents(given), d=g-payTot; $('posL').textContent=g&&d<0?'Faltan':'Vuelta'; v.textContent=g?eur(Math.abs(d)):'–'; v.className=g&&d<0?'neg':''; $('payOk').disabled=!g||d<0; }
 function vCaja(){
-  Object.keys(cart).forEach(id=>{ if(!find('products',id)) delete cart[id]; }); quitaAgotados();
+  Object.keys(cart).forEach(id=>{ if(!find('products',id)) delete cart[id]; }); quitaAgotados(); if($('payTot')&&payTot!==cartTotal()) setTimeout(paySheet);
   const ps=D.products.filter(p=>p.active&&p.price_cents&&p.cat===posCat).sort((a,b)=>!!a.agotado-!!b.agotado||a.sort-b.sort), tot=cartTotal(), ts=[...D.tickets].sort(desc('created_at'));
   return head('Caja de tickets',PRE()?`<button class="btn sm sec" data-act="pantAsk">${I.pant} Pantalla</button>`:'')+`<div class="seg">${[['comida','Comida'],['bebida','Bebidas'],['cafe','Café y dulces']].map(([k,l])=>`<button data-act="posCat" data-v="${k}" class="${posCat===k?'on':''}">${l}</button>`).join('')}</div>
     <div class="pos">${ps.map(p=>p.agotado?`<button disabled class="ago"><s>${esc(p.name)}</s><small>Agotado</small></button>`:`<button data-act="posAdd" data-id="${p.id}" class="${cart[p.id]?'on':''}">${esc(p.name)}<small>${eur(p.price_cents)}</small>${cart[p.id]?`<i>${cart[p.id]}</i>`:''}</button>`).join('')||'<p class="muted" style="grid-column:1/-1">Aquí no hay nada con precio. Ponlo en «Menú y precios».</p>'}</div>
-    ${tot?`<div class="card" style="margin:12px 0 0"><h2>Ticket</h2>${Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return `<div class="li"><span class="g">${esc(p.name)}</span><button class="ic" data-act="posSub" data-id="${id}" aria-label="Quitar uno">−</button><b style="min-width:22px;text-align:center">${n}</b><button class="ic" data-act="posAdd" data-id="${id}" aria-label="Añadir uno">＋</button><span class="r" style="min-width:62px">${eur(n*p.price_cents)}</span></div>`; }).join('')}
-      <div class="row" style="margin-top:10px"><div><label for="posG" style="margin-top:0">Me dan (€)</label><input id="posG" data-in="given" inputmode="decimal" value="${esc(given)}" placeholder="0,00"></div><div><label style="margin-top:0">Vuelta</label><div id="posV" style="font:800 27px var(--tit)">${vuelta(toCents(given),tot)}</div></div></div></div>
-      <div class="cobro"><div class="row"><div class="tot">${eur(tot)}</div><button class="btn sol" data-act="cobrar" data-v="efectivo">Cobrar</button><button class="btn sec" data-act="cobrar" data-v="bizum">Bizum</button></div></div>`:''}
+    ${tot?`<div class="card" style="margin:12px 0 0"><h2>Ticket</h2>${Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return `<div class="li"><span class="g">${esc(p.name)}</span><button class="ic" data-act="posSub" data-id="${id}" aria-label="Quitar uno">−</button><b style="min-width:22px;text-align:center">${n}</b><button class="ic" data-act="posAdd" data-id="${id}" aria-label="Añadir uno">＋</button><span class="r" style="min-width:62px">${eur(n*p.price_cents)}</span></div>`; }).join('')}</div>
+      <div class="cobro"><div class="row"><div class="tot">${eur(tot)}</div><button class="btn sol" data-act="pagar">Cobrar</button></div></div>`:''}
     <div class="card" style="margin-top:20px"><h2>Últimos tickets</h2><p class="hint" style="margin-top:-4px">${plural(ts.filter(t=>!t.voided).length,'ticket')} · ${eur(M.cuentas(D).ventas)}</p>${ts.slice(0,15).map(t=>`<button class="li" data-act="ticket" data-id="${t.id}"><span class="g"><b>${t.num?'Nº '+t.num:'Por subir'}</b> <span class="det">${new Date(t.created_at).toLocaleTimeString('es-ES',{hour:'2-digit',minute:'2-digit'})}${t.pay==='bizum'?' · Bizum':''}</span><br><span class="det">${esc(t.items.map(i=>i.n+' '+i.name).join(', '))}</span></span>${t.voided?'<span class="tag abs">Anulado</span>':`${PED()?(porPedir(t)?'<span class="tag late">Le queda</span>':'<span class="tag ok">Todo pedido</span>'):''}<span class="r">${eur(t.total_cents)}</span>`}</button>`).join('')||'<p class="muted" style="margin:0">Todavía no se ha cobrado nada.</p>'}</div>`;
 }
 

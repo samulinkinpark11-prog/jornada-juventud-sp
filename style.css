@@ -228,3 +228,11 @@ body.pant main{padding:0;background:var(--azul);color:#fff;position:relative;ove
 .pos .ago{opacity:1;background:var(--fondo);border-style:dashed;color:var(--sub);cursor:default}
 .pos .ago small{color:var(--bad);font-weight:700}
 .li .btn.sm{width:auto;margin:0;flex:0 0 auto}
+
+/* Ventana de cobro */
+.ptot{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:18px;margin:6px 0 12px}
+.ptot b{font:800 34px/1 var(--tit);white-space:nowrap}
+.ptot.vu{background:var(--fondo);border-radius:14px;padding:14px 16px;margin:12px 0 4px;align-items:center}
+.bil{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}
+.bil button{min-height:48px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--azul);font:inherit;font-weight:700;cursor:pointer}
+#payOk:disabled{opacity:.45;cursor:default}

@@ -142,11 +142,15 @@ const A = {
 
   /* caja */
   posCat(e){ posCat=e.dataset.v; render(); }, posAdd(e){ cart[e.dataset.id]=(cart[e.dataset.id]||0)+1; render(); }, posSub(e){ const i=e.dataset.id; if(--cart[i]<=0) delete cart[i]; render(); },
+  pagar(){ if(quitaAgotados()) return render(); given=''; payM='efectivo'; paySheet(); },
+  payM(e){ payM=e.dataset.v; paySheet(); },
+  payN(e){ given=(Number(e.dataset.v)/100).toFixed(2).replace('.',','); $('posG').value=given; payUI(); },
+  payX(){ if(!confirm('¿Anular el pedido? Se borra todo lo que has marcado.')) return; cart={}; given=''; sheet(''); render(); toast('Pedido anulado'); },
   cobrar(e){
-    if(quitaAgotados()) return render();
-    const tot=cartTotal(), g=toCents(given), ef=e.dataset.v==='efectivo'; if(!tot) return; if(ef&&g&&g<tot) return toast('Falta dinero: '+eur(tot-g));
+    if(quitaAgotados()||payTot!==cartTotal()){ render(); return paySheet(); }
+    const tot=cartTotal(), g=toCents(given), ef=e.dataset.v==='efectivo'; if(!tot) return; if(ef&&!g) return toast('Apunta cuánto te dan'); if(ef&&g<tot) return toast('Falta dinero: '+eur(tot-g));
     const t={id:newId(),...(PED()?{token:newToken()}:{}),items:Object.entries(cart).map(([id,n])=>{ const p=find('products',id); return {id,name:p.name,n,c:p.price_cents}; }),total_cents:tot,pay:e.dataset.v,voided:false,created_by:authUser.id,created_at:new Date().toISOString()};
-    D.tickets.push(t); cart={}; given=''; render(); if(!PED()) toast(ef&&g>tot?`Cobrado. Vuelta: ${eur(g-tot)}`:'Cobrado '+eur(tot)); const env=write({table:'tickets',kind:'insert',rows:[t]});
+    D.tickets.push(t); cart={}; given=''; sheet(''); render(); if(!PED()) toast(ef&&g>tot?`Cobrado. Vuelta: ${eur(g-tot)}`:'Cobrado '+eur(tot)); const env=write({table:'tickets',kind:'insert',rows:[t]});
     if(!PED()) return env.then(()=>reload(['tickets']));
     ticketQr(t,ef&&g>tot?`<p style="margin:0;font-size:18px">Vuelta: <b>${eur(g-tot)}</b></p>`:''); qrTicket=t.id;
     env.then(async()=>{ try{ await loadT('tickets'); saveCache(); }catch(x){} const n=find('tickets',t.id); if(n&&n.num&&qrTicket===t.id&&$('qrNum')){ $('qrNum').textContent=n.num; pantCaja({token:n.token,num:n.num,total:n.total_cents}); } else if(!$('sheet').innerHTML) render(); if(!n||!n.num){ if($('qrNum')) $('qrNum').innerHTML='<span style="font-size:20px">Sin cobertura: el número saldrá al volver</span>'; } });
