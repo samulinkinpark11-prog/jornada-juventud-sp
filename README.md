@@ -31,7 +31,7 @@ Parte de la app del coro: mismo registro con aprobación, QR de llegada y salida
 - Pantalla en tablet o móvil: `#pantalla=caja-1&k=CLAVE`, sin usuario. Lee `pantalla_ver` y la caja la avisa por Realtime broadcast.
 - «Agotado»: cualquiera de la barra lo marca (`marcar_agotado`) y deja de venderse en la caja y de salir en el menú. Lo ya pagado se puede seguir recogiendo.
 - La caja puede cambiar un ticket ya cobrado (`editar_ticket`): lo entregado no se toca, lo pendiente se corrige también en la barra y cada cambio queda en `tickets.cambios`.
-- Los números vuelven al 1 en Gestión → Datos y ajustes → Borrar datos de prueba → Tickets y pedidos.
+- Los pedidos se numeran #A-01 … #A-100, #B-01 … (función `nP`; en la base de datos siguen siendo 1, 2, 3…). Vuelven al #A-01 en Gestión → Datos y ajustes → Borrar datos de prueba → Tickets y pedidos.
 - La versión anterior está en la rama `copia-v1.2-antes-pedidos`.
 
 ## Al cambiar algo

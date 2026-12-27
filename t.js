@@ -3,6 +3,7 @@
 const CFG=window.JORNADA_CONFIG, $=id=>document.getElementById(id), m=$('m');
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const get=k=>{ try{ return JSON.parse(localStorage.getItem(k)); }catch(e){ return null; } }, set=(k,v)=>{ try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} };
+const nP=n=> { n=Number(n); if(!n) return '…'; let k=Math.floor((n-1)/100), l=''; do{ l=String.fromCharCode(65+k%26)+l; k=Math.floor(k/26)-1; }while(k>=0); return '#'+l+'-'+String((n-1)%100+1).padStart(2,'0'); };
 const uuid=()=>crypto.randomUUID?crypto.randomUUID():'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g,()=>(Math.random()*16|0).toString(16));
 let tok=null, d=null, bar=null, auto=false, off=false, cam=null, raf=null, pend=null, msg='', prevListo=null, timer=null;
 
@@ -43,16 +44,16 @@ async function qr(){ const e=$('q'); if(!e||e.innerHTML) return; try{ await scri
 function pinta(){
   const q=d.items.filter(i=>i.queda>0), act=d.comandas.filter(c=>c.status!=='entregada').sort((a,b)=>(a.status!=='lista')-(b.status!=='lista')), hechas=d.comandas.filter(c=>c.status==='entregada');
   const barOk=bar&&Date.now()-bar.at<600000;
-  m.innerHTML=`<div class="top"><div class="p">Tu número de pedido</div><div class="n">${d.num}</div></div>
+  m.innerHTML=`<div class="top"><div class="p">Tu número de pedido</div><div class="n">${nP(d.num)}</div></div>
     ${msg?`<div class="card av" role="alert"><b>${esc(msg)}</b></div>`:''}${off?'<div class="card av"><b>Sin cobertura.</b> Enseña tu QR en la barra y te lo hacen ellos.</div>':''}
     ${d.voided?'<div class="card av"><h2>Este ticket está anulado</h2><p>Si es un error, pregunta en la caja.</p></div>':''}
-    ${act.map(c=>c.status==='lista'?`<div class="card listo" role="status"><h2>¡Tu pedido está listo!</h2><p>Recógelo en la barra y di tu número, el <b>${d.num}</b>.</p><p>${lista(c.items)}</p></div>`:`<div class="card" role="status"><h2>${c.status==='preparando'?'En preparación':'Pedido recibido'}</h2><p>${lista(c.items)}</p><p class="s">${c.status==='preparando'?`Estate atento: te avisarán por el número ${d.num}.`:`Ya lo tienen en la barra. Tu número es el ${d.num}.`}</p></div>`).join('')}
+    ${act.map(c=>c.status==='lista'?`<div class="card listo" role="status"><h2>¡Tu pedido está listo!</h2><p>Recógelo en la barra y di tu número, el <b>${nP(d.num)}</b>.</p><p>${lista(c.items)}</p></div>`:`<div class="card" role="status"><h2>${c.status==='preparando'?'En preparación':'Pedido recibido'}</h2><p>${lista(c.items)}</p><p class="s">${c.status==='preparando'?`Estate atento: te avisarán por el número <span style="white-space:nowrap">${nP(d.num)}.</span>`:`Ya lo tienen en la barra. Tu número es el <span style="white-space:nowrap">${nP(d.num)}.</span>`}</p></div>`).join('')}
     ${q.length&&!d.voided?`<div class="card"><h2>${d.comandas.length?'Te falta por pedir':'Tu pedido'}</h2>${q.map(i=>`<div class="li"><span class="g"><b>${esc(i.name)}</b></span><b class="c">${i.queda}</b></div>`).join('')}
       <button class="b" data-a="${barOk?'env':'cam'}">${barOk?'Enviar a la barra':'Pedir en la barra'}</button><p class="s" style="margin:8px 0 0">${barOk?'Ya has escaneado el QR de la barra.':'Púlsalo cuando estés en la barra: se abre la cámara y apuntas a su QR.'} Te lo preparan todo de una vez.</p></div>`:''}
     ${!q.length&&!act.length&&!d.voided?'<div class="card"><h2>Ya lo has recogido todo</h2><p>¡Que aproveche! Si quieres algo más, pasa por la caja.</p></div>':''}
     ${quedan()||act.length?`<div class="card" style="text-align:center"><h2>Tu QR</h2><p class="s">Si te quedas sin cobertura o sin internet, enséñalo en la barra.</p><div class="qr" id="q"></div><button class="b y" data-a="img">Guardar imagen</button></div>`:''}
     ${hechas.length?`<div class="card"><h2>Ya recogido</h2>${hechas.map(c=>`<p>${lista(c.items)}</p>`).join('')}</div>`:''}
-    ${mis().filter(t=>t.tok!==tok&&t.q).map(t=>`<button class="b x" data-a="otro" data-v="${t.tok}">Ver mi otro pedido, el ${t.num}</button>`).join('')}`;
+    ${mis().filter(t=>t.tok!==tok&&t.q).map(t=>`<button class="b x" data-a="otro" data-v="${t.tok}">Ver mi otro pedido, el ${nP(t.num)}</button>`).join('')}`;
   qr();
 }
 
@@ -60,7 +61,7 @@ function pinta(){
 function parar(){ if(raf) cancelAnimationFrame(raf); raf=null; if(cam) cam.getTracks().forEach(t=>t.stop()); cam=null; }
 async function camara(){
   const ayuda='También puedes abrir la <b>cámara normal</b> del móvil y apuntar al QR de la barra.';
-  m.innerHTML=`<div class="top"><div class="p">Pedido</div><div class="n">${d.num}</div></div><div class="card"><h2>Apunta al QR de la barra</h2><video id="v" playsinline muted></video><p class="s" id="ci" style="margin-top:10px">${ayuda}</p><button class="b x" data-a="vol">Volver</button></div>`;
+  m.innerHTML=`<div class="top"><div class="p">Pedido</div><div class="n">${nP(d.num)}</div></div><div class="card"><h2>Apunta al QR de la barra</h2><video id="v" playsinline muted></video><p class="s" id="ci" style="margin-top:10px">${ayuda}</p><button class="b x" data-a="vol">Volver</button></div>`;
   try{ await script('lib/jsQR.js','jsQR'); cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}}); }catch(e){ if($('ci')) $('ci').innerHTML='No se ha podido abrir la cámara aquí. '+ayuda+' O enseña tu QR en la barra.'; return; }
   const v=$('v'); if(!v) return parar(); v.srcObject=cam; await v.play().catch(()=>{}); const c=document.createElement('canvas'), x=c.getContext('2d',{willReadFrequently:true});
   const loop=()=>{ if(!cam) return;
@@ -81,10 +82,10 @@ async function enviar(){
 /* ---------- imagen del pedido ---------- */
 async function imagen(){
   await script('lib/qrcode.js','qrcode'); const r=qrcode(0,'M'); r.addData(miUrl()); r.make(); const n=r.getModuleCount(), W=1080, its=d.items, H=1330+its.length*58, c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d'), f=(s,w)=>`${w} ${s}px -apple-system,Roboto,'Segoe UI',sans-serif`;
-  x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.fillStyle='#0A3FA8'; x.fillRect(0,0,W,380); x.fillStyle='#fff'; x.textAlign='center'; x.font=f(46,600); x.fillText('Pedido número',W/2,84); x.font=f(260,800); x.fillText(d.num,W/2,320);
+  x.fillStyle='#fff'; x.fillRect(0,0,W,H); x.fillStyle='#0A3FA8'; x.fillRect(0,0,W,380); x.fillStyle='#fff'; x.textAlign='center'; x.font=f(46,600); x.fillText('Pedido número',W/2,84); x.font=f(210,800); x.fillText(nP(d.num),W/2,320);
   const s=Math.floor(700/n), q=s*n, ox=(W-q)/2, oy=430; x.fillStyle='#0F1E3F'; for(let i=0;i<n;i++) for(let j=0;j<n;j++) if(r.isDark(i,j)) x.fillRect(ox+j*s,oy+i*s,s,s);
   let y=oy+q+76; x.font=f(40,700); its.forEach(i=>{ x.fillText(`${i.n} × ${i.name}`,W/2,y); y+=58; }); x.fillStyle='#55648A'; x.font=f(32,500); x.fillText('Enseña este QR en la barra si no tienes cobertura.',W/2,y+16);
-  return new Promise(ok=>c.toBlob(b=>ok(new File([b],`pedido-${d.num}.png`,{type:'image/png'})),'image/png'));
+  return new Promise(ok=>c.toBlob(b=>ok(new File([b],`pedido-${nP(d.num).slice(1)}.png`,{type:'image/png'})),'image/png'));
 }
 const baja=f=>{ const a=document.createElement('a'); a.href=URL.createObjectURL(f); a.download=f.name; document.body.appendChild(a); a.click(); a.remove(); };
 async function autoImagen(){   // en Android se descarga sola la primera vez; el iPhone no deja, y para eso está el botón
